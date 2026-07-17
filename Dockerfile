@@ -1,5 +1,6 @@
 # ---- Build stage ----
 FROM golang:1.25-alpine AS builder
+
 WORKDIR /app
 
 # Cache de capas
@@ -16,6 +17,7 @@ WORKDIR /app
 # Certificados TLS para conexiones externas
 RUN apk --no-cache add ca-certificates
 COPY --from=builder /app/bin/server .
+COPY --from=builder /app/config ./config
 
 # .env esta gitignored pero vive en el build context; godotenv lo lee al arrancar
 COPY .env /app/.env
