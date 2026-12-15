@@ -247,6 +247,34 @@ func (f *SvcCollection) GetPlaces(ctx context.Context, collectionID int64) ([]mo
 	return nil, errors.New("SvcCollection.GetPlaces not stubbed")
 }
 
+// SvcSavedPlace es un stub de services.SavedPlaceService.
+type SvcSavedPlace struct {
+	ListFn   func(ctx context.Context, userID int64) ([]models.PlaceMapItem, error)
+	SaveFn   func(ctx context.Context, userID, placeID int64) error
+	RemoveFn func(ctx context.Context, userID, placeID int64) error
+}
+
+func (f *SvcSavedPlace) List(ctx context.Context, userID int64) ([]models.PlaceMapItem, error) {
+	if f.ListFn != nil {
+		return f.ListFn(ctx, userID)
+	}
+	return nil, errors.New("SvcSavedPlace.List not stubbed")
+}
+
+func (f *SvcSavedPlace) Save(ctx context.Context, userID, placeID int64) error {
+	if f.SaveFn != nil {
+		return f.SaveFn(ctx, userID, placeID)
+	}
+	return errors.New("SvcSavedPlace.Save not stubbed")
+}
+
+func (f *SvcSavedPlace) Remove(ctx context.Context, userID, placeID int64) error {
+	if f.RemoveFn != nil {
+		return f.RemoveFn(ctx, userID, placeID)
+	}
+	return errors.New("SvcSavedPlace.Remove not stubbed")
+}
+
 // SvcCatalog es un stub de services.CatalogService.
 type SvcCatalog struct {
 	GetCatalogFn func(ctx context.Context) ([]models.DimensionDetail, error)

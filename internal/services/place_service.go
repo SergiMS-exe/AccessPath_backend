@@ -148,10 +148,40 @@ func (s *pgPlaceService) GetByBounds(ctx context.Context, filters models.BoundsF
 	return items, nil
 }
 
+// GetNearby devuelve los sitios cercanos (solo los que ya tienen
+// valoraciones) enriquecidos con el estado por dimension y el estado global,
+// igual que GetByBounds: el movil necesita el color del semaforo de cada
+// sitio de la lista.
 func (s *pgPlaceService) GetNearby(ctx context.Context, filters models.NearbyFilter) ([]models.PlaceWithDistance, error) {
 	places, err := s.repo.FindNearby(ctx, filters)
 	if err != nil {
 		return nil, apperr.Wrap("places.nearby", err)
+	}
+	if len(places) == 0 {
+		return []models.PlaceWithDistance{}, nil
+	}
+
+	ids := make([]int64, 0, len(places))
+	for _, p := range places {
+		ids = append(ids, p.ID)
+	}
+	rows, err := s.repo.GetAggRowsByPlaceIDs(ctx, ids)
+	if err != nil {
+		return nil, apperr.Wrap("places.nearby", err)
+	}
+	rowsByPlace := map[int64][]models.CriterionAggRow{}
+	for _, row := range rows {
+		rowsByPlace[row.PlaceID] = append(rowsByPlace[row.PlaceID], row)
+	}
+
+	for i := range places {
+		dims := s.accSvc.BuildDimensions(rowsByPlace[places[i].ID])
+		// La lista no necesita el desglose criterio a criterio.
+		for j := range dims {
+			dims[j].Criteria = nil
+		}
+		places[i].Dimensions = dims
+		places[i].OverallState = s.accSvc.OverallState(dims)
 	}
 	return places, nil
 }
@@ -250,7 +280,17 @@ func (s *pgPlaceService) Search(ctx context.Context, opts models.SearchOptions) 
 
 	out := make([]models.PlaceSearchItem, 0, len(items)+len(local))
 	for _, it := range items {
-		out = append(out, catalogItemToSearchItem(it, opts))
+		si := catalogItemToSearchItem(it, opts)
+		// Si el lugar ya existe en nuestra tabla place, marcarlo para que el
+		// cliente pueda abrir la ficha local (con sus valoraciones) directamente.
+		for _, p := range local {
+			if localRepresentsCatalogItem(p, it) {
+				id := p.ID
+				si.LocalPlaceID = &id
+				break
+			}
+		}
+		out = append(out, si)
 	}
 	for _, p := range local {
 		if isRepresented(p, items) {
@@ -456,15 +496,21 @@ func localPlaceToSearchItem(p models.Place, opts models.SearchOptions) models.Pl
 	return item
 }
 
+// localRepresentsCatalogItem indica si un lugar propio corresponde a una
+// ficha del catalogo (mismo source+external_id o mismo nombre muy cerca).
+func localRepresentsCatalogItem(p models.Place, it catalog.Item) bool {
+	if p.ExternalID != nil && *p.ExternalID == it.ExternalID && p.Source == it.Source {
+		return true
+	}
+	return catalog.NameScore(p.Name, it.Name) >= 0.85 &&
+		it.DistanceMeters(p.Latitude, p.Longitude) < communityDedupeMeters
+}
+
 // isRepresented evita duplicar en el buscador un lugar propio que ya sale
 // como ficha del catalogo.
 func isRepresented(p models.Place, items []catalog.Item) bool {
 	for _, it := range items {
-		if p.ExternalID != nil && *p.ExternalID == it.ExternalID && p.Source == it.Source {
-			return true
-		}
-		if catalog.NameScore(p.Name, it.Name) >= 0.85 &&
-			it.DistanceMeters(p.Latitude, p.Longitude) < communityDedupeMeters {
+		if localRepresentsCatalogItem(p, it) {
 			return true
 		}
 	}

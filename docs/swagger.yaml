@@ -686,6 +686,113 @@ paths:
       summary: Fijar perfil funcional
       tags:
       - profile
+  /me/saved-places:
+    get:
+      description: Lista los sitios guardados (favoritos) con su estado de accesibilidad
+        (dimensiones + estado global), igual que GET /places/map.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/models.PlaceMapItem'
+              type: array
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal Server Error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Sitios guardados del usuario
+      tags:
+      - saved-places
+  /me/saved-places/{placeId}:
+    delete:
+      description: 'Elimina un sitio de la lista de sitios guardados del usuario.
+        Idempotente: quitar un sitio que no estaba guardado no es un error.'
+      parameters:
+      - description: ID del lugar
+        in: path
+        name: placeId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Sitio quitado de los guardados
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Quita un sitio de los guardados
+      tags:
+      - saved-places
+    put:
+      description: 'Anade un sitio a la lista de sitios guardados del usuario. Idempotente:
+        guardar dos veces el mismo sitio no es un error.'
+      parameters:
+      - description: ID del lugar
+        in: path
+        name: placeId
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Sitio guardado
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Not Found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Guarda un sitio
+      tags:
+      - saved-places
   /places/{id}/next-question:
     get:
       description: Devuelve el criterio de mayor valor para (place, user); vacio si

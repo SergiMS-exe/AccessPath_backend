@@ -29,9 +29,17 @@ type Place struct {
 	DeletedAt        *time.Time `db:"deleted_at" json:"deleted_at,omitempty"`
 }
 
+// PlaceWithDistance es un lugar con la distancia al punto de consulta
+// (GET /places/nearby).
 type PlaceWithDistance struct {
 	Place
 	Distance float64 `db:"distance" json:"distance"`
+	// Dimensions y OverallState NO vienen de SQL: los calcula el servicio a
+	// partir del cache de accesibilidad (mismo formato que PlaceMapItem, que
+	// es lo que devuelve GET /places/map). Con db:"-" el escaneo por nombre
+	// los ignora, asi que la columna `distance` sigue mapendose igual.
+	Dimensions   []DimensionScore   `db:"-" json:"dimensions"`
+	OverallState AccessibilityState `db:"-" json:"overall_state"`
 }
 
 // PlaceDetail is returned by GET /places/:id: place + accessibility breakdown

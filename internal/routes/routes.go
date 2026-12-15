@@ -20,6 +20,7 @@ type Handlers struct {
 	Submission   *handlers.SubmissionHandler
 	Profile      *handlers.ProfileHandler
 	Collection   *handlers.CollectionHandler
+	SavedPlace   *handlers.SavedPlaceHandler
 	User         *handlers.UserHandler
 }
 
@@ -116,6 +117,11 @@ func Setup(h *Handlers, cache *redis.Client, cfg *config.Config) *gin.Engine {
 			me.GET("/profile", h.Profile.Get)
 			me.PUT("/profile", h.Profile.Set)
 			me.DELETE("/profile", h.Profile.Delete)
+
+			// Sitios guardados (favoritos) del usuario.
+			me.GET("/saved-places", h.SavedPlace.List)
+			me.PUT("/saved-places/:placeId", h.SavedPlace.Save)
+			me.DELETE("/saved-places/:placeId", h.SavedPlace.Remove)
 		}
 
 		// Collections

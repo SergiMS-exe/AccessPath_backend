@@ -14,6 +14,7 @@ type Repositories struct {
 	Photo        PhotoRepository
 	Profile      ProfileRepository
 	Collection   CollectionRepository
+	SavedPlace   SavedPlaceRepository
 }
 
 func New(db *pgxpool.Pool) *Repositories {
@@ -26,5 +27,6 @@ func New(db *pgxpool.Pool) *Repositories {
 		Photo:        NewPhotoRepository(db),
 		Profile:      NewProfileRepository(db),
 		Collection:   NewCollectionRepository(db),
+		SavedPlace:   NewSavedPlaceRepository(db),
 	}
 }

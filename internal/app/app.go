@@ -31,6 +31,7 @@ func BuildHandlers(db *pgxpool.Pool, minioClient *minio.Client, cfg *config.Conf
 	questionSvc := services.NewQuestionService(cfg.Accessibility, repos.Catalog, repos.Place, repos.Contribution, repos.Profile, accSvc)
 	profileSvc := services.NewProfileService(db, repos.Profile)
 	collectionSvc := services.NewCollectionService(repos.Collection)
+	savedPlaceSvc := services.NewSavedPlaceService(repos.SavedPlace, repos.Place, accSvc)
 	userSvc := services.NewUserService(repos.User)
 
 	return &routes.Handlers{
@@ -40,6 +41,7 @@ func BuildHandlers(db *pgxpool.Pool, minioClient *minio.Client, cfg *config.Conf
 		Submission:   handlers.NewSubmissionHandler(submissionSvc),
 		Profile:      handlers.NewProfileHandler(profileSvc),
 		Collection:   handlers.NewCollectionHandler(collectionSvc),
+		SavedPlace:   handlers.NewSavedPlaceHandler(savedPlaceSvc),
 		User:         handlers.NewUserHandler(userSvc, cfg.JWTSecret),
 	}
 }

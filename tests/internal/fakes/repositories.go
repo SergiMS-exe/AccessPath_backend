@@ -288,6 +288,42 @@ func (f *RepoCollection) GetPlaces(ctx context.Context, collectionID int64) ([]m
 	return nil, errors.New("RepoCollection.GetPlaces not stubbed")
 }
 
+// RepoSavedPlace es un stub de repositories.SavedPlaceRepository.
+type RepoSavedPlace struct {
+	ListFn    func(ctx context.Context, userID int64) ([]models.Place, error)
+	SaveFn    func(ctx context.Context, userID, placeID int64) error
+	RemoveFn  func(ctx context.Context, userID, placeID int64) error
+	IsSavedFn func(ctx context.Context, userID, placeID int64) (bool, error)
+}
+
+func (f *RepoSavedPlace) List(ctx context.Context, userID int64) ([]models.Place, error) {
+	if f.ListFn != nil {
+		return f.ListFn(ctx, userID)
+	}
+	return nil, errors.New("RepoSavedPlace.List not stubbed")
+}
+
+func (f *RepoSavedPlace) Save(ctx context.Context, userID, placeID int64) error {
+	if f.SaveFn != nil {
+		return f.SaveFn(ctx, userID, placeID)
+	}
+	return errors.New("RepoSavedPlace.Save not stubbed")
+}
+
+func (f *RepoSavedPlace) Remove(ctx context.Context, userID, placeID int64) error {
+	if f.RemoveFn != nil {
+		return f.RemoveFn(ctx, userID, placeID)
+	}
+	return errors.New("RepoSavedPlace.Remove not stubbed")
+}
+
+func (f *RepoSavedPlace) IsSaved(ctx context.Context, userID, placeID int64) (bool, error) {
+	if f.IsSavedFn != nil {
+		return f.IsSavedFn(ctx, userID, placeID)
+	}
+	return false, errors.New("RepoSavedPlace.IsSaved not stubbed")
+}
+
 // RepoCatalog es un stub de repositories.CatalogRepository.
 type RepoCatalog struct {
 	GetCatalogFn            func(ctx context.Context) ([]models.DimensionDetail, error)

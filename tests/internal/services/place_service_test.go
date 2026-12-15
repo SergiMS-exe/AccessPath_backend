@@ -131,6 +131,75 @@ func TestPlaceService_GetByBounds_BuildsDimensionsPerPlace(t *testing.T) {
 	}
 }
 
+// --- GetNearby ------------------------------------------------------------
+
+func TestPlaceService_GetNearby_EmptyReturnsEmptySlice(t *testing.T) {
+	d := newPlaceDeps()
+	d.repo.FindNearbyFn = func(_ context.Context, _ models.NearbyFilter) ([]models.PlaceWithDistance, error) {
+		return nil, nil
+	}
+	svc := newPlaceService(d, 0)
+
+	items, err := svc.GetNearby(context.Background(), models.NearbyFilter{})
+	require.NoError(t, err)
+	assert.NotNil(t, items, "siempre devuelve slice, nunca nil")
+	assert.Len(t, items, 0)
+}
+
+func TestPlaceService_GetNearby_BuildsDimensionsPerPlace(t *testing.T) {
+	d := newPlaceDeps()
+	d.repo.FindNearbyFn = func(_ context.Context, _ models.NearbyFilter) ([]models.PlaceWithDistance, error) {
+		return []models.PlaceWithDistance{
+			{Place: models.Place{ID: 1}, Distance: 0.5},
+			{Place: models.Place{ID: 2}, Distance: 1.2},
+		}, nil
+	}
+	d.repo.GetAggRowsByPlaceIDsFn = func(_ context.Context, ids []int64) ([]models.CriterionAggRow, error) {
+		require.Len(t, ids, 2)
+		// place 1: crit con muchos yes -> green; place 2: crit con muchos no -> red.
+		return []models.CriterionAggRow{
+			{PlaceID: 1, DimensionID: 10, DimensionKey: "mov", DimensionName: "Mov",
+				CriterionID: 100, CriterionKey: "ramp", Prompt: "rampa?", IsBlocking: true,
+				NYes: 5, NNo: 0, QualityP50: floatPtr(4.5)},
+			{PlaceID: 2, DimensionID: 10, DimensionKey: "mov", DimensionName: "Mov",
+				CriterionID: 100, CriterionKey: "ramp", Prompt: "rampa?", IsBlocking: true,
+				NYes: 0, NNo: 5},
+		}, nil
+	}
+	svc := newPlaceService(d, 0)
+
+	items, err := svc.GetNearby(context.Background(), models.NearbyFilter{})
+	require.NoError(t, err)
+	require.Len(t, items, 2)
+	assert.Equal(t, models.StateGreen, items[0].OverallState)
+	assert.Equal(t, models.StateRed, items[1].OverallState)
+	// La distancia sigue intacta (no se rompe el JSON existente).
+	assert.InDelta(t, 0.5, items[0].Distance, 0.001)
+	assert.InDelta(t, 1.2, items[1].Distance, 0.001)
+
+	// El listado no arrastra el desglose criterio a criterio.
+	for _, item := range items {
+		for _, dim := range item.Dimensions {
+			assert.Empty(t, dim.Criteria)
+		}
+	}
+}
+
+func TestPlaceService_GetNearby_RepoErrorWrapped(t *testing.T) {
+	d := newPlaceDeps()
+	d.repo.FindNearbyFn = func(_ context.Context, _ models.NearbyFilter) ([]models.PlaceWithDistance, error) {
+		return nil, errors.New("db down")
+	}
+	svc := newPlaceService(d, 0)
+
+	_, err := svc.GetNearby(context.Background(), models.NearbyFilter{})
+	require.Error(t, err)
+	var ae *apperr.AppError
+	require.True(t, errors.As(err, &ae))
+	assert.Equal(t, "places.nearby", ae.Op)
+	assert.Equal(t, http.StatusInternalServerError, ae.HTTPStatus)
+}
+
 // --- GetByID ----------------------------------------------------------------
 
 func TestPlaceService_GetByID_NotFoundReturns404AppError(t *testing.T) {
