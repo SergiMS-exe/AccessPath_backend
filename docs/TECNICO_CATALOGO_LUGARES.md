@@ -395,30 +395,147 @@ estructuras legacy de Google).
 
 ## 8. Rendimiento actual
 
-Volumen esperado:
+Volumen real medido sobre el release `latest` de Overture (filtro `country=ES`,
+`confidence >= 0.5`, sin cerrados):
 
 | Ámbito | POIs | Tamaño aprox. con índices |
 |---|---|---|
-| Asturias | ~30–60k | < 100 MB |
-| España | ~400–800k | 1–2 GB |
+| Oviedo | 14.552 | 16 MB |
+| Asturias | 56.856 | ~63 MB |
+| España | 2.232.489 | ~2,4 GB |
 
 Consultas del buscador: 2 queries por petición (catálogo + place), sin joins,
-`LIMIT 10`, con `strpos(lower(name), ...)` y `similarity(...)` en el `WHERE`.
-Con el catálogo de Asturias el rango realista es **5–30 ms** en caliente.
+`LIMIT 10`.
 
-**Importante, y hoy es deuda técnica**: ninguna de esas dos expresiones usa los
-índices GIN trigram. Son indexables `ILIKE`/`%` y `similarity` solo a través de
-`%` (que compara contra `pg_trgm.similarity_threshold`, por defecto 0.3). Es
-decir: con Asturias funcionan por volumen, no por índice. Al pasar a España hay
-que reescribir el `WHERE` antes de culpar al motor:
+### 8.1 Predicado indexable (aplicado)
+
+El predicado original **no usaba ningun indice** y hacia un `Seq Scan` sobre
+todo el catalogo:
 
 ```sql
-WHERE name % $1 OR strpos(lower(name), lower($1)) > 0
+WHERE strpos(lower(name), lower($1)) > 0
+   OR strpos(lower(COALESCE(address, '')), lower($1)) > 0
+   OR similarity(name, $1) > 0.2
 ```
 
-y quitar el `COALESCE` del filtro de `operating_status` para que use su btree.
-`ORDER BY similarity(...)` también obliga a calcularla fila a fila: conviene
-que el pre-filtro sea selectivo.
+El motivo: `similarity() > const` no es indexable (solo a traves del operador
+`%`, que compara contra `pg_trgm.similarity_threshold`) y la rama envuelta en
+`COALESCE(address, '')` tampoco, asi que el `OR` entero no podia convertirse en
+un `BitmapOr` con los indices de trigramas. El coste crecia **linealmente** con
+el tamano del catalogo: a 14.552 filas eran ~72 ms, a 2,2 M (Espana) habrian
+sido ~10 s por busqueda.
+
+El predicado actual (`pkg/catalog/postgres.go` y
+`internal/repositories/place_repository.go`) usa las tres formas indexables:
+
+```sql
+WHERE COALESCE(operating_status, 'open') <> 'permanently_closed'
+  AND (
+        name ILIKE $1 ESCAPE '\'
+     OR address ILIKE $1 ESCAPE '\'
+     OR name %> $2
+  )
+```
+
+- `ILIKE` con patron parametrizado usa los indices GIN de trigramas
+  (`idx_catalog_name_trgm` / `idx_catalog_address_trgm`) o el GiST.
+- `%>` es el operador de **similitud por palabra** (`word_similarity`). Solo lo
+  soporta el indice **GiST** de pg_trgm (el GIN no lo cubre), asi que la
+  migracion `000003_search_indexes` crea `idx_catalog_name_gist`.
+  Semanticamente es lo que espera un buscador de sitios: "reactiva" encuentra
+  "Reactiva Lugones" porque el *nombre* contiene una palabra similar a la
+  consulta. Ademas cubre los nombres con acentos ("sidreria" ->
+  "Sidrería de Diego", similitud 0.667), que el `ILIKE` no encuentra porque
+  `ILIKE` no ignora tildes.
+- `COALESCE(address, '')` desaparece: con `address ILIKE` los `NULL` ya no
+  emparejan, que es justo lo que se buscaba.
+- Los comodines `%`/`_` del texto buscado se escapan (`catalog.LikePattern`)
+  para que se traten como literales.
+
+**Los dos umbrales de pg_trgm.** Son GUC distintos y cada uno va con un
+operador:
+
+| GUC | Operador | Por defecto | Valor de la app |
+|---|---|---|---|
+| `pg_trgm.similarity_threshold` | `%` (similitud global) | 0.3 | 0.2 |
+| `pg_trgm.word_similarity_threshold` | `%>` (similitud por palabra) | **0.6** | **0.5** |
+
+El segundo es el que manda en el buscador, y su valor por defecto (0.6) se
+queda corto: "reacteva" -> "Reactiva Lugones" tiene 0.556 y se escapaba. Con
+0.2 entraba demasiado ruido (3.618 filas para "reactiva", casi todas
+"Restaurante ..."). 0.5 es el punto de equilibrio: sigue cogiendo los typos
+("reacteva" 0.556, "reactia" 0.750) y deja fuera el ruido (12 filas para
+"reactiva"). Se fijan por conexion en el `AfterConnect` de
+`pkg/database/postgres.go`.
+
+Medido con el catalogo de **Asturias completo** (56.856 filas),
+`EXPLAIN (ANALYZE)`:
+
+| Predicado | Plan | Execution Time |
+|---|---|---|
+| Antiguo | `Parallel Seq Scan` (56.856 filas) | **144,5 ms** |
+| Nuevo | `BitmapOr` (GIN + GiST) | **25,3 ms** |
+
+Y por la API completa (`GET /places/search`): **19-33 ms** por busqueda.
+
+El crecimiento pasa a ser sublineal: depende de los trigramas que coincidan, no
+del total de filas. Los indices que hacen falta ya estaban casi todos; el GiST
+es lo unico nuevo.
+
+
+### 8.2 Busqueda sin acentos ni caracteres especiales
+
+El buscador ignora tildes, dieresis, enye y puntuacion. Escribir "guelu"
+encuentra "Güelu Parga"; "nuno" encuentra "Joyería Nuño"; "penona jalon"
+encuentra "La Penona, Jalón".
+
+Se resuelve en la base de datos, no en el cliente, para que todos los clientes
+(Android, iOS, web) se comporten igual:
+
+1. La extension `unaccent` traduce los diacriticos: "Güelu" -> "Guelu",
+   "Sidrería" -> "Sidreria", "Ñuño" -> "Nuno". Como `unaccent()` es STABLE
+   (depende del diccionario y del search_path) no se puede usar en una columna
+   generada ni en un indice, asi que se envuelve en
+   `accesspath.immutable_unaccent()`, que fija el diccionario y la marca
+   IMMUTABLE.
+
+2. `accesspath.normalize_text()` completa la normalizacion: quita diacriticos,
+   pasa a minusculas y convierte cada racha de puntuacion o espacios
+   (guiones, parentesis, barras, comas, puntos, apostrofes, ampersands) en un
+   unico espacio. Los espacios se conservan porque separan palabras: "sidreria
+   de diego" tiene que seguir encontrando "Sidreria De Diego".
+
+   ```
+   Güelu                          -> guelu
+   Sidería Seyma                  -> sideria seyma
+   La Penona, Jalón               -> la penona jalon
+   Taxi Doiras ( Cervantes - Os Ancares ) -> taxi doiras cervantes os ancares
+   Auto Ruedas AMPUDIA S.L.       -> auto ruedas ampudia s l
+   ```
+
+3. `geo.place_catalog` y `place` tienen columnas generadas STORED `search_name`
+   y `search_address` con el texto ya normalizado. Al ser generadas, el ETL no
+   cambia: PostgreSQL las calcula al insertar.
+
+4. Los indices de trigramas se crean sobre esas columnas y las consultas
+   comparan contra el texto de busqueda normalizado **con la misma funcion**.
+   Asi los dos lados usan exactamente la misma regla y nunca se
+   desincronizan.
+
+Los indices antiguos sobre el texto sin normalizar (`idx_catalog_name_trgm`,
+`idx_catalog_name_gist`, `idx_catalog_address_trgm`, `idx_place_name_trgm`,
+`idx_place_name_gist`) se eliminan en la migracion `000004`: ya no los usa
+nada y se ahorra disco y tiempo de escritura en cada importacion.
+
+### 8.3 Otras consultas
+
+- `/places/map` (los pines del mapa) **no toca el catálogo**: solo lee la tabla
+  `place`, que son los sitios con valoraciones. No escala con el catálogo.
+- `resolve-link` (match por enlace de Google Maps) usa `idx_catalog_geo`
+  (bbox) + filtro de similitud: ~5 ms.
+- El buscador exige **3 caracteres mínimos**. Con 1–2 caracteres los índices de
+  trigramas no pueden usarse (trigrama = 3 caracteres) y la consulta
+  recorrería el catálogo entero. La app móvil ya exigía 3.
 
 Medición recomendada antes de optimizar: `EXPLAIN (ANALYZE, BUFFERS)` sobre 20
 consultas reales + `vegeta`/`k6` a 10–20 rps.
@@ -496,15 +613,20 @@ Antes de invertir, medir con el catálogo de España cargado:
 \timing on
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT id, name FROM geo.place_catalog
-WHERE strpos(lower(name), lower('sidreria de diego')) > 0
-   OR similarity(name, 'sidreria de diego') > 0.2
-ORDER BY similarity(name, 'sidreria de diego') DESC
+WHERE name ILIKE '%sidreria de diego%'
+   OR address ILIKE '%sidreria de diego%'
+   OR name %> 'sidreria de diego'
+ORDER BY word_similarity('sidreria de diego', name) DESC,
+         similarity(name, 'sidreria de diego') DESC
 LIMIT 10;
 ```
 
 Si el `Execution Time` se queda en decenas de ms, ES no aporta nada medible al
 usuario. Si se va a cientos de ms con carga real, primero reescribir el `WHERE`
-para usar el índice; solo después plantearse un motor aparte.
+para usar el indice; solo despues plantearse un motor aparte.
+
+(Este `WHERE` ya es el que usa la aplicacion: ver apartado 8.1. Con el
+catalogo de Asturias completo son ~25 ms.)
 
 ---
 

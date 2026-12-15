@@ -48,6 +48,11 @@ fi
 # Bounding boxes (min_lng max_lng min_lat max_lat). Asturias es un rectangulo
 # algo mayor que el principado: el filtro real de pais lo hace addresses[].country.
 case "$SCOPE" in
+  oviedo)
+    # Oviedo capital + Lugones y concejos proximos del centro de Asturias.
+    BBOX_MIN_LNG=-5.98; BBOX_MAX_LNG=-5.70
+    BBOX_MIN_LAT=43.30; BBOX_MAX_LAT=43.46
+    ;;
   asturias)
     BBOX_MIN_LNG=-7.25; BBOX_MAX_LNG=-4.40
     BBOX_MIN_LAT=42.85; BBOX_MAX_LAT=43.80
@@ -57,7 +62,7 @@ case "$SCOPE" in
     BBOX_MIN_LAT=35.95; BBOX_MAX_LAT=43.85
     ;;
   *)
-    echo "error: SCOPE desconocido: $SCOPE (usa asturias o spain)" >&2
+    echo "error: SCOPE desconocido: $SCOPE (usa oviedo, asturias o spain)" >&2
     exit 1
     ;;
 esac
@@ -68,6 +73,7 @@ echo "    bbox: lng [$BBOX_MIN_LNG, $BBOX_MAX_LNG] lat [$BBOX_MIN_LAT, $BBOX_MAX
 duckdb -c "
 INSTALL spatial; LOAD spatial;
 INSTALL httpfs;  LOAD httpfs;
+SET s3_region = 'us-west-2';
 ATTACH 'https://stac.overturemaps.org/latest.ddb' AS ov (READ_ONLY);
 
 COPY (
@@ -123,6 +129,9 @@ INSERT INTO pg.geo.catalog_import (source, release, scope, row_count)
 VALUES ('$SOURCE', '$RELEASE', '$SCOPE', $ROWS);
 COMMIT;
 "
+
+echo "==> refrescando estadisticas (el planner las necesita para elegir indice)"
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "ANALYZE geo.place_catalog;" -c "ANALYZE place;"
 
 echo "==> hecho: $ROWS lugares de $SCOPE en geo.place_catalog"
 echo "    ojo: se ha reemplazado el catalogo anterior de source='$SOURCE'"

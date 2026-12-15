@@ -60,7 +60,8 @@ func (r *pgPlaceRepository) FindAll(ctx context.Context, filters models.PlaceFil
 		 FROM place p
 		 WHERE p.deleted_at IS NULL
 		   AND p.moderation_status = 'verified'
-		   AND ($1::text = '' OR p.name ILIKE '%' || $1 || '%' OR p.address ILIKE '%' || $1 || '%')`,
+		   AND ($1::text = '' OR p.search_name ILIKE '%' || accesspath.like_escape(accesspath.normalize_text($1)) || '%' ESCAPE '\'
+		             OR p.search_address ILIKE '%' || accesspath.like_escape(accesspath.normalize_text($1)) || '%' ESCAPE '\')`,
 		filters.Search).Scan(&total)
 	if err != nil {
 		return nil, 0, err
@@ -71,7 +72,8 @@ func (r *pgPlaceRepository) FindAll(ctx context.Context, filters models.PlaceFil
 		 FROM place p
 		 WHERE p.deleted_at IS NULL
 		   AND p.moderation_status = 'verified'
-		   AND ($1::text = '' OR p.name ILIKE '%' || $1 || '%' OR p.address ILIKE '%' || $1 || '%')
+		   AND ($1::text = '' OR p.search_name ILIKE '%' || accesspath.like_escape(accesspath.normalize_text($1)) || '%' ESCAPE '\'
+		             OR p.search_address ILIKE '%' || accesspath.like_escape(accesspath.normalize_text($1)) || '%' ESCAPE '\')
 		 ORDER BY p.created_at DESC
 		 LIMIT $2 OFFSET $3`,
 		filters.Search, filters.Limit, filters.Offset)
@@ -134,6 +136,10 @@ func (r *pgPlaceRepository) FindByBounds(ctx context.Context, f models.BoundsFil
 	return pgx.CollectRows(rows, pgx.RowToStructByName[models.Place])
 }
 
+// FindNearby devuelve los lugares publicados dentro del radio (en km) del
+// punto indicado, con su distancia. Solo devuelve los que ya tienen datos de
+// accesibilidad (published = TRUE), igual que FindByBounds: el listado de
+// "sitios cercanos" es de sitios valorados, no del catalogo entero.
 func (r *pgPlaceRepository) FindNearby(ctx context.Context, f models.NearbyFilter) ([]models.PlaceWithDistance, error) {
 	if f.Limit == 0 {
 		f.Limit = 20
@@ -143,12 +149,13 @@ func (r *pgPlaceRepository) FindNearby(ctx context.Context, f models.NearbyFilte
 	}
 
 	rows, err := r.db.Query(ctx,
-		`SELECT `+placeColumns+`,
-		 (6371 * acos(cos(radians($1)) * cos(radians(latitude)) * cos(radians(longitude) - radians($2)) + sin(radians($1)) * sin(radians(latitude)))) AS distance
-		 FROM place
-		 WHERE deleted_at IS NULL
-		   AND moderation_status = 'verified'
-		   AND (6371 * acos(cos(radians($1)) * cos(radians(latitude)) * cos(radians(longitude) - radians($2)) + sin(radians($1)) * sin(radians(latitude)))) < $3
+		`SELECT `+placeColumnsP+`,
+		 (6371 * acos(cos(radians($1)) * cos(radians(p.latitude)) * cos(radians(p.longitude) - radians($2)) + sin(radians($1)) * sin(radians(p.latitude)))) AS distance
+		 FROM place p
+		 WHERE p.deleted_at IS NULL
+		   AND p.published = TRUE
+		   AND p.moderation_status = 'verified'
+		   AND (6371 * acos(cos(radians($1)) * cos(radians(p.latitude)) * cos(radians(p.longitude) - radians($2)) + sin(radians($1)) * sin(radians(p.latitude)))) < $3
 		 ORDER BY distance
 		 LIMIT $4 OFFSET $5`,
 		f.Lat, f.Lng, f.Radius, f.Limit, f.Offset)
@@ -203,20 +210,25 @@ func (r *pgPlaceRepository) SearchVerified(ctx context.Context, query string, li
 		limit = 10
 	}
 
+	// Mismo criterio que el buscador del catalogo: ILIKE (subcadena) + `%>`
+	// (similitud por palabra) sobre las columnas generadas `search_*`, que
+	// ya estan normalizadas (sin acentos ni dieresis). El texto de busqueda
+	// se normaliza con la misma funcion, asi que "guelu" encuentra "Güelu".
 	rows, err := r.db.Query(ctx,
 		`SELECT `+placeColumns+`
 		 FROM place
 		 WHERE deleted_at IS NULL
 		   AND moderation_status = 'verified'
 		   AND (
-		         strpos(lower(name), lower($1)) > 0
-		      OR strpos(lower(COALESCE(address, '')), lower($1)) > 0
-		      OR similarity(name, $1) > 0.2
+		         search_name ILIKE '%' || accesspath.like_escape(accesspath.normalize_text($1)) || '%' ESCAPE '\'
+		      OR search_address ILIKE '%' || accesspath.like_escape(accesspath.normalize_text($1)) || '%' ESCAPE '\'
+		      OR search_name %> accesspath.normalize_text($1)
 		   )
 		 ORDER BY
-		     (lower(name) = lower($1)) DESC,
-		     starts_with(lower(name), lower($1)) DESC,
-		     similarity(name, $1) DESC,
+		     (search_name = accesspath.normalize_text($1)) DESC,
+		     starts_with(search_name, accesspath.normalize_text($1)) DESC,
+		     word_similarity(accesspath.normalize_text($1), search_name) DESC,
+		     similarity(search_name, accesspath.normalize_text($1)) DESC,
 		     created_at DESC
 		 LIMIT $2`,
 		query, limit)
@@ -242,7 +254,7 @@ func (r *pgPlaceRepository) FindSimilar(ctx context.Context, lat, lng, radiusMet
 		   AND latitude BETWEEN $1 - ($3 / 111320.0) AND $1 + ($3 / 111320.0)
 		   AND longitude BETWEEN $2 - ($3 / (111320.0 * GREATEST(cos(radians($1)), 0.01)))
 		                        AND $2 + ($3 / (111320.0 * GREATEST(cos(radians($1)), 0.01)))
-		   AND similarity(name, $4) > 0.3
+		   AND similarity(search_name, accesspath.normalize_text($4)) > 0.3
 		 ORDER BY (6371 * acos(cos(radians($1)) * cos(radians(latitude)) *
 		           cos(radians(longitude) - radians($2)) + sin(radians($1)) * sin(radians(latitude)))) ASC
 		 LIMIT 1`,

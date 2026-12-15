@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"accesspath/internal/middleware"
 	"accesspath/internal/models"
@@ -181,6 +182,14 @@ func (h *PlaceHandler) Search(c *gin.Context) {
 	if q == "" {
 		Respond(c, apperr.BadRequest("places.search", "places.missing_query",
 			"q is required"))
+		return
+	}
+
+	// Con menos de 3 caracteres los indices de trigramas no pueden usarse y la
+	// consulta recorreria el catalogo entero. La app movil ya exige 3.
+	if err := validate.MinLen(strings.TrimSpace(q), "q", 3); err != nil {
+		Respond(c, apperr.Validation("places.search", "q",
+			"la busqueda necesita al menos 3 caracteres"))
 		return
 	}
 
