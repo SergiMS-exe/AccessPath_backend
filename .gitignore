@@ -31,3 +31,6 @@ Thumbs.db
 .direnv/
 result
 result-*
+
+# TMPDIR del shell de Nix (flake.nix)
+.cache/

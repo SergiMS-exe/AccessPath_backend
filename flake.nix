@@ -1,39 +1,54 @@
 {
-  description = "AccessPath backend: Go 1.25+ / PostgreSQL / Redis / DuckDB";
+  description = "AccessPath backend: Go / PostgreSQL / Redis / DuckDB";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    flake-utils.url = "github:numtide/flake-utils";
   };
 
-  outputs = { self, nixpkgs }:
-    let
-      system = "x86_64-linux";
-      pkgs = import nixpkgs { inherit system; };
-
-      tools = with pkgs; [
-        go
-        gopls
-        gotools # goimports
-        govulncheck
-        golangci-lint
-        air
-        git
-        curl
-        jq
-        unzip
-        gnumake
-        postgresql_16
-        redis
-        duckdb
-        docker-client
-      ];
-    in
+  outputs =
     {
-      devShells.${system} = {
-        default = pkgs.mkShell {
+      self,
+      nixpkgs,
+      flake-utils,
+    }:
+    flake-utils.lib.eachDefaultSystem (
+      system:
+      let
+        pkgs = import nixpkgs { inherit system; };
+      in
+      {
+        devShells.default = pkgs.mkShell {
           name = "accesspath-backend";
-          packages = tools;
+
+          # Toolchain provisto por Nix para que el Makefile no tenga que
+          # descargar Go/air/etc. en NixOS.
+          packages = with pkgs; [
+            go
+            gcc
+            gnumake
+            gopls
+            gotools # goimports
+            govulncheck
+            golangci-lint
+            air
+            git
+            curl
+            jq
+            unzip
+            postgresql_16
+            redis
+            duckdb
+            docker-client
+            docker-compose
+          ];
+
+          # Intencionadamente minimo: el Makefile es la unica fuente de verdad
+          # del layout de PATH. Solo redirigimos TMPDIR.
           shellHook = ''
+            export TMPDIR="$PWD/.cache/tmp"
+            mkdir -p "$TMPDIR"
+
             export GOFLAGS="-mod=mod"
 
             # El repo usa .golangci.yml en formato v1; el binario de nixpkgs es
@@ -48,12 +63,12 @@
             }
 
             echo "accesspath-backend: Go $(go version | cut -d' ' -f3)"
-            echo "  make migrate-up | air | go test ./... -race"
+            echo "  make migrate-up | air | make test"
             echo "  ETL: DATABASE_URL=... ./scripts/import_overture.sh"
           '';
         };
-      };
 
-      formatter.${system} = pkgs.nixfmt;
-    };
+        formatter = pkgs.nixfmt;
+      }
+    );
 }
