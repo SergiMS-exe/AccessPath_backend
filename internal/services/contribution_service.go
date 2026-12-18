@@ -8,6 +8,7 @@ import (
 	"accesspath/internal/models"
 	"accesspath/internal/repositories"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -57,6 +58,9 @@ var _ ContributionService = (*pgContributionService)(nil)
 func (s *pgContributionService) Create(ctx context.Context, userID int64, req models.ContributionRequest) (*models.ContributionResult, error) {
 	opt, err := s.catalogRepo.GetOptionByID(ctx, req.AnswerOptionID)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrOptionMismatch
+		}
 		return nil, fmt.Errorf("contribution: option: %w", err)
 	}
 	if opt.CriterionID != req.CriterionID {

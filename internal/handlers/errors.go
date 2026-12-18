@@ -40,6 +40,15 @@ var serviceErrorMappings = []serviceErrorMapping{
 		},
 	},
 	{
+		target: services.ErrUsernameAlreadyUsed,
+		matcher: func(t error) bool {
+			return errors.Is(t, services.ErrUsernameAlreadyUsed)
+		},
+		build: func(op string, _ error) *apperr.AppError {
+			return apperr.BadRequest(op, "users.username_taken", "el nombre de usuario ya esta en uso")
+		},
+	},
+	{
 		target: services.ErrOptionMismatch,
 		matcher: func(t error) bool {
 			return errors.Is(t, services.ErrOptionMismatch)
@@ -64,7 +73,7 @@ var serviceErrorMappings = []serviceErrorMapping{
 			return errors.Is(t, services.ErrNotOwner)
 		},
 		build: func(op string, _ error) *apperr.AppError {
-			return apperr.Unauthorized(op, "no autorizado")
+			return apperr.Forbidden(op, "no autorizado")
 		},
 	},
 	{

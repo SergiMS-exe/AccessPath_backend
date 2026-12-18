@@ -8,6 +8,7 @@ import (
 	"accesspath/internal/models"
 	"accesspath/internal/services"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -17,6 +18,12 @@ import (
 func newColSvc(t *testing.T, repo *fakes.RepoCollection) services.CollectionService {
 	t.Helper()
 	return services.NewCollectionService(repo)
+}
+
+func stubOwnedCollection(repo *fakes.RepoCollection, owner int64) {
+	repo.FindByIDFn = func(_ context.Context, id int64) (*models.Collection, error) {
+		return &models.Collection{ID: id, UserID: owner}, nil
+	}
 }
 
 func TestCollectionService_GetByUser_Delegates(t *testing.T) {
@@ -60,29 +67,50 @@ func TestCollectionService_Create_Delegates(t *testing.T) {
 	assert.True(t, got.IsDefault)
 }
 
-func TestCollectionService_Delete_Delegates(t *testing.T) {
+func TestCollectionService_Delete_DelegatesWhenOwner(t *testing.T) {
 	repo := &fakes.RepoCollection{}
+	stubOwnedCollection(repo, 42)
 	repo.DeleteFn = func(_ context.Context, id int64) error {
 		assert.Equal(t, int64(99), id)
 		return nil
 	}
 	svc := newColSvc(t, repo)
 
-	require.NoError(t, svc.Delete(context.Background(), 99))
+	require.NoError(t, svc.Delete(context.Background(), 99, 42))
+}
+
+func TestCollectionService_Delete_OtherUserForbidden(t *testing.T) {
+	repo := &fakes.RepoCollection{}
+	stubOwnedCollection(repo, 99)
+	svc := newColSvc(t, repo)
+
+	err := svc.Delete(context.Background(), 99, 42)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, services.ErrNotOwner)
+}
+
+func TestCollectionService_Delete_NotFound(t *testing.T) {
+	repo := &fakes.RepoCollection{}
+	repo.FindByIDFn = func(_ context.Context, _ int64) (*models.Collection, error) { return nil, pgx.ErrNoRows }
+	svc := newColSvc(t, repo)
+
+	require.Error(t, svc.Delete(context.Background(), 99, 42))
 }
 
 func TestCollectionService_Delete_RepoErrorPropagates(t *testing.T) {
 	repo := &fakes.RepoCollection{}
+	stubOwnedCollection(repo, 42)
 	repo.DeleteFn = func(_ context.Context, _ int64) error {
 		return errors.New("fk violation")
 	}
 	svc := newColSvc(t, repo)
 
-	require.Error(t, svc.Delete(context.Background(), 99))
+	require.Error(t, svc.Delete(context.Background(), 99, 42))
 }
 
 func TestCollectionService_AddPlace_Delegates(t *testing.T) {
 	repo := &fakes.RepoCollection{}
+	stubOwnedCollection(repo, 42)
 	repo.AddPlaceFn = func(_ context.Context, cid, pid int64) error {
 		assert.Equal(t, int64(1), cid)
 		assert.Equal(t, int64(2), pid)
@@ -90,27 +118,56 @@ func TestCollectionService_AddPlace_Delegates(t *testing.T) {
 	}
 	svc := newColSvc(t, repo)
 
-	require.NoError(t, svc.AddPlace(context.Background(), 1, 2))
+	require.NoError(t, svc.AddPlace(context.Background(), 1, 2, 42))
+}
+
+func TestCollectionService_AddPlace_OtherUserForbidden(t *testing.T) {
+	repo := &fakes.RepoCollection{}
+	stubOwnedCollection(repo, 99)
+	svc := newColSvc(t, repo)
+
+	err := svc.AddPlace(context.Background(), 1, 2, 42)
+	assert.ErrorIs(t, err, services.ErrNotOwner)
 }
 
 func TestCollectionService_RemovePlace_Delegates(t *testing.T) {
 	repo := &fakes.RepoCollection{}
-	repo.RemovePlaceFn = func(_ context.Context, cid, pid int64) error {
+	stubOwnedCollection(repo, 42)
+	repo.RemovePlaceFn = func(_ context.Context, _, _ int64) error {
 		return nil
 	}
 	svc := newColSvc(t, repo)
 
-	require.NoError(t, svc.RemovePlace(context.Background(), 1, 2))
+	require.NoError(t, svc.RemovePlace(context.Background(), 1, 2, 42))
+}
+
+func TestCollectionService_RemovePlace_OtherUserForbidden(t *testing.T) {
+	repo := &fakes.RepoCollection{}
+	stubOwnedCollection(repo, 99)
+	svc := newColSvc(t, repo)
+
+	err := svc.RemovePlace(context.Background(), 1, 2, 42)
+	assert.ErrorIs(t, err, services.ErrNotOwner)
 }
 
 func TestCollectionService_GetPlaces_Delegates(t *testing.T) {
 	repo := &fakes.RepoCollection{}
+	stubOwnedCollection(repo, 42)
 	repo.GetPlacesFn = func(_ context.Context, _ int64) ([]models.Place, error) {
 		return []models.Place{{ID: 1, Name: "x"}}, nil
 	}
 	svc := newColSvc(t, repo)
 
-	got, err := svc.GetPlaces(context.Background(), 1)
+	got, err := svc.GetPlaces(context.Background(), 1, 42)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
+}
+
+func TestCollectionService_GetPlaces_OtherUserForbidden(t *testing.T) {
+	repo := &fakes.RepoCollection{}
+	stubOwnedCollection(repo, 99)
+	svc := newColSvc(t, repo)
+
+	_, err := svc.GetPlaces(context.Background(), 1, 42)
+	assert.ErrorIs(t, err, services.ErrNotOwner)
 }

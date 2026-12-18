@@ -309,7 +309,7 @@ func TestPlaceHandler_Search_HappyPathReturns200(t *testing.T) {
 func TestPlaceHandler_Create_MissingUserIDReturns401(t *testing.T) {
 	h := handlers.NewPlaceHandler(&fakes.SvcPlace{})
 	r := newPlaceRouter(http.MethodPost, "/places", false, h.Create)
-	body := `{"name":"x","latitude":1,"longitude":2}`
+	body := `{"name":"x","address":"Calle 1","latitude":1,"longitude":2}`
 	w := do(r, http.MethodPost, "/places", body)
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
 }
@@ -330,7 +330,7 @@ func TestPlaceHandler_Create_InjectsCreatedByFromToken(t *testing.T) {
 	}
 	h := handlers.NewPlaceHandler(svc)
 	r := newPlaceRouter(http.MethodPost, "/places", true, h.Create)
-	body := `{"name":"x","latitude":1,"longitude":2}`
+	body := `{"name":"x","address":"Calle 1","latitude":1,"longitude":2}`
 	w := do(r, http.MethodPost, "/places", body)
 	require.Equal(t, http.StatusCreated, w.Code)
 	assert.Equal(t, int64(42), gotReq.CreatedBy, "el handler fija CreatedBy desde el token")
@@ -343,7 +343,7 @@ func TestPlaceHandler_Create_HappyPathReturns201(t *testing.T) {
 	}
 	h := handlers.NewPlaceHandler(svc)
 	r := newPlaceRouter(http.MethodPost, "/places", true, h.Create)
-	body := `{"name":"x","latitude":1,"longitude":2}`
+	body := `{"name":"x","address":"Calle 1","latitude":1,"longitude":2}`
 	w := do(r, http.MethodPost, "/places", body)
 	assert.Equal(t, http.StatusCreated, w.Code)
 }
@@ -353,14 +353,14 @@ func TestPlaceHandler_Create_HappyPathReturns201(t *testing.T) {
 func TestPlaceHandler_Update_InvalidIDReturns400(t *testing.T) {
 	h := handlers.NewPlaceHandler(&fakes.SvcPlace{})
 	r := newPlaceRouter(http.MethodPut, "/places/:id", true, h.Update)
-	w := do(r, http.MethodPut, "/places/abc", `{"name":"x","latitude":1,"longitude":2}`)
+	w := do(r, http.MethodPut, "/places/abc", `{"name":"x","address":"Calle 1","latitude":1,"longitude":2}`)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
 func TestPlaceHandler_Update_MissingUserIDReturns401(t *testing.T) {
 	h := handlers.NewPlaceHandler(&fakes.SvcPlace{})
 	r := newPlaceRouter(http.MethodPut, "/places/:id", false, h.Update)
-	body := `{"name":"x","latitude":1,"longitude":2}`
+	body := `{"name":"x","address":"Calle 1","latitude":1,"longitude":2}`
 	w := do(r, http.MethodPut, "/places/1", body)
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
 }
@@ -382,15 +382,15 @@ func TestPlaceHandler_Update_DescriptionTooLongReturns400(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
-func TestPlaceHandler_Update_NotOwnerMapsTo401(t *testing.T) {
+func TestPlaceHandler_Update_NotOwnerMapsTo403(t *testing.T) {
 	svc := &fakes.SvcPlace{}
 	svc.UpdateFn = func(_ context.Context, _, _ int64, _ models.UpdatePlaceRequest) (*models.Place, error) {
 		return nil, services.ErrNotOwner
 	}
 	h := handlers.NewPlaceHandler(svc)
 	r := newPlaceRouter(http.MethodPut, "/places/:id", true, h.Update)
-	w := do(r, http.MethodPut, "/places/1", `{"name":"x","latitude":1,"longitude":2}`)
-	assert.Equal(t, http.StatusUnauthorized, w.Code)
+	w := do(r, http.MethodPut, "/places/1", `{"name":"x","address":"Calle 1","latitude":1,"longitude":2}`)
+	assert.Equal(t, http.StatusForbidden, w.Code)
 }
 
 func TestPlaceHandler_Update_HappyPathReturns200(t *testing.T) {
@@ -400,7 +400,7 @@ func TestPlaceHandler_Update_HappyPathReturns200(t *testing.T) {
 	}
 	h := handlers.NewPlaceHandler(svc)
 	r := newPlaceRouter(http.MethodPut, "/places/:id", true, h.Update)
-	w := do(r, http.MethodPut, "/places/7", `{"name":"x","latitude":1,"longitude":2}`)
+	w := do(r, http.MethodPut, "/places/7", `{"name":"x","address":"Calle 1","latitude":1,"longitude":2}`)
 	assert.Equal(t, http.StatusOK, w.Code)
 }
 
@@ -420,13 +420,13 @@ func TestPlaceHandler_Delete_MissingUserIDReturns401(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
 }
 
-func TestPlaceHandler_Delete_NotOwnerMapsTo401(t *testing.T) {
+func TestPlaceHandler_Delete_NotOwnerMapsTo403(t *testing.T) {
 	svc := &fakes.SvcPlace{}
 	svc.DeleteFn = func(_ context.Context, _, _ int64) error { return services.ErrNotOwner }
 	h := handlers.NewPlaceHandler(svc)
 	r := newPlaceRouter(http.MethodDelete, "/places/:id", true, h.Delete)
 	w := do(r, http.MethodDelete, "/places/1", "")
-	assert.Equal(t, http.StatusUnauthorized, w.Code)
+	assert.Equal(t, http.StatusForbidden, w.Code)
 }
 
 func TestPlaceHandler_Delete_HappyPathReturns204(t *testing.T) {

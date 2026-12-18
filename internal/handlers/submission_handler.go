@@ -1,12 +1,14 @@
 package handlers
 
 import (
+	"errors"
+	"net/http"
 	"strconv"
 
-	"accesspath/internal/middleware"
 	"accesspath/internal/models"
 	"accesspath/internal/services"
 	"accesspath/pkg/apperr"
+	"accesspath/pkg/limits"
 	"accesspath/pkg/response"
 
 	"github.com/gin-gonic/gin"
@@ -53,13 +55,21 @@ func (h *SubmissionHandler) GetByPlace(c *gin.Context) {
 // @Success      200  {object}  map[string]models.Submission
 // @Router       /submissions [put]
 func (h *SubmissionHandler) Save(c *gin.Context) {
-	userID, ok := middleware.UserID(c)
+	userID, ok := RequireUserID(c, "submissions.save")
 	if !ok {
-		Respond(c, apperr.Unauthorized("submissions.save", "token requerido"))
 		return
+	}
+	if c.Request.Body != nil {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limits.MaxSubmissionBodyBytes)
 	}
 	var req models.SubmissionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			Respond(c, apperr.New("submissions.save", "submissions.too_large",
+				http.StatusRequestEntityTooLarge, "el cuerpo de la peticion es demasiado grande", err))
+			return
+		}
 		Respond(c, apperr.BadRequest("submissions.save", "submissions.invalid_body", err.Error()))
 		return
 	}

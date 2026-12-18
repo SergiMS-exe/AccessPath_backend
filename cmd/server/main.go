@@ -22,6 +22,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -34,13 +35,24 @@ import (
 )
 
 func main() {
+	// 1. Cargar configuración
+	cfg := config.Load()
+
 	// 0. Configurar logger estructurado (slog).
 	//    Dev  → texto con nivel, legible a ojo.
 	//    Prod → JSON, una linea por evento, parseable por cualquier colector.
-	initLogger(os.Getenv("APP_ENV") == "production")
+	initLogger(cfg.Env == "production")
 
-	// 1. Cargar configuración
-	cfg := config.Load()
+	// En produccion rechazamos secretos por defecto o demasiado cortos: la
+	// clave de JWT_SECRET tambien cifra los tokens (AES-256-GCM).
+	if cfg.Env == "production" {
+		secret := strings.TrimSpace(cfg.JWTSecret)
+		if len(secret) < 32 ||
+			secret == "cambia-esto-en-produccion" ||
+			secret == "cambia-esto-por-un-secreto-seguro" {
+			log.Fatalf("JWT_SECRET inseguro en produccion: usa un secreto aleatorio de al menos 32 caracteres")
+		}
+	}
 
 	// 2. Conectar a PostgreSQL
 	db, err := database.NewPostgresConnection(cfg.DatabaseURL)

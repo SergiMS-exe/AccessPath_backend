@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,32 +12,75 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+// defaultCacheTTL es corto a proposito: los datos de accesibilidad cambian con
+// las contribuciones y no queremos servir estados antiguos mucho tiempo.
+const defaultCacheTTL = 30 * time.Second
+
+// cachedResponse es lo que se guarda en Redis: status + cuerpo JSON crudo.
+type cachedResponse struct {
+	Status int    `json:"status"`
+	Body   string `json:"body"`
+}
+
+// Cache cachea respuestas GET 200 exitosas (JSON) durante defaultCacheTTL.
+// La key incluye el prefijo y la URL completa con query string. Solo se cachea
+// cuando el handler responde 200 con Content-Type JSON y un envelope valido.
 func Cache(client *redis.Client, prefix string) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if client == nil {
+		if client == nil || c.Request.Method != "GET" {
 			c.Next()
 			return
 		}
 
-		key := prefix + ":" + hashKey(c.Request.URL.String())
+		key := prefix + ":" + hashKey(c.Request.URL.RequestURI())
 
-		cached, err := client.Get(c.Request.Context(), key).Result()
-		if err == nil {
-			var data map[string]any
-			if json.Unmarshal([]byte(cached), &data) == nil {
-				c.JSON(200, data)
+		if raw, err := client.Get(c.Request.Context(), key).Result(); err == nil {
+			var cached cachedResponse
+			if json.Unmarshal([]byte(raw), &cached) == nil && len(cached.Body) > 0 {
+				c.Data(cached.Status, "application/json; charset=utf-8", []byte(cached.Body))
 				c.Abort()
 				return
 			}
 		}
 
+		writer := &cacheWriter{ResponseWriter: c.Writer, body: &bytes.Buffer{}}
+		c.Writer = writer
 		c.Next()
 
-		if c.Writer.Status() == 200 {
-			// Se podría implementar un response writer personalizado para cachear
-			// Por ahora solo pasa
+		status := writer.Status()
+		contentType := writer.Header().Get("Content-Type")
+		body := writer.body.Bytes()
+		if status != 200 || len(body) == 0 || !json.Valid(body) {
+			return
 		}
+		if contentType != "" && !bytes.Contains([]byte(contentType), []byte("application/json")) {
+			return
+		}
+		payload, err := json.Marshal(cachedResponse{Status: status, Body: string(body)})
+		if err != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(c.Request.Context(), time.Second)
+		defer cancel()
+		_ = client.Set(ctx, key, payload, defaultCacheTTL).Err()
 	}
+}
+
+// cacheWriter intercepta las escrituras del handler para capturar el cuerpo
+// de la respuesta sin dejar de escribir al cliente real.
+type cacheWriter struct {
+	gin.ResponseWriter
+	body *bytes.Buffer
+}
+
+func (w *cacheWriter) Write(b []byte) (int, error) {
+	w.body.Write(b)
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *cacheWriter) WriteString(s string) (int, error) {
+	w.body.WriteString(s)
+	return w.ResponseWriter.WriteString(s)
 }
 
 func hashKey(s string) string {
@@ -44,13 +88,17 @@ func hashKey(s string) string {
 	return hex.EncodeToString(h[:8])
 }
 
+// SetCache guarda un valor JSON en Redis con timeout corto para no bloquear la
+// peticion si Redis esta lento.
 func SetCache(client *redis.Client, key string, data any, ttl time.Duration) error {
 	if client == nil {
 		return nil
 	}
-	bytes, err := json.Marshal(data)
+	payload, err := json.Marshal(data)
 	if err != nil {
 		return err
 	}
-	return client.Set(context.Background(), key, bytes, ttl).Err()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	return client.Set(ctx, key, payload, ttl).Err()
 }

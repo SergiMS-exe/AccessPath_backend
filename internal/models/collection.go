@@ -25,7 +25,8 @@ type CollectionWithPlaces struct {
 }
 
 type CreateCollectionRequest struct {
-	UserID    int64  `json:"user_id" binding:"required"`
+	// UserID se ignora si viene en el body: el handler lo fija desde el token.
+	UserID    int64  `json:"user_id"`
 	Name      string `json:"name" binding:"required"`
 	IsDefault bool   `json:"is_default"`
 }

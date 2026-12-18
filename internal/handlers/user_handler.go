@@ -1,48 +1,39 @@
 package handlers
 
 import (
-	"fmt"
+	"errors"
 	"net/http"
 	"strconv"
-	"time"
 
 	"accesspath/internal/models"
 	"accesspath/internal/services"
 	"accesspath/pkg/apperr"
 	"accesspath/pkg/response"
+	"accesspath/pkg/token"
 
 	"github.com/gin-gonic/gin"
-	"github.com/golang-jwt/jwt/v5"
 )
 
 type UserHandler struct {
 	service   services.UserService
-	jwtSecret []byte
+	jwtSecret string
 }
 
 func NewUserHandler(service services.UserService, jwtSecret string) *UserHandler {
-	return &UserHandler{service: service, jwtSecret: []byte(jwtSecret)}
+	return &UserHandler{service: service, jwtSecret: jwtSecret}
 }
 
 // issueTokens genera el par (access + refresh) para un usuario. Usado por
 // Login y Register para que ambos endpoints devuelvan exactamente la misma
 // forma de respuesta y el cliente no necesite una llamada extra tras registrarse.
+// Los tokens solo llevan el email del usuario (nunca su id) y van cifrados.
 func (h *UserHandler) issueTokens(user *models.User) (*models.LoginResponse, *apperr.AppError) {
-	accessToken := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"user_id": user.ID,
-		"exp":     time.Now().Add(time.Hour).Unix(),
-	})
-	accessTokenString, err := accessToken.SignedString(h.jwtSecret)
+	accessTokenString, err := token.IssueAccessToken(h.jwtSecret, user.Email)
 	if err != nil {
 		return nil, apperr.Internal("users.tokens", err)
 	}
 
-	refreshToken := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"user_id": user.ID,
-		"type":    "refresh",
-		"exp":     time.Now().Add(30 * 24 * time.Hour).Unix(),
-	})
-	refreshTokenString, err := refreshToken.SignedString(h.jwtSecret)
+	refreshTokenString, err := token.IssueRefreshToken(h.jwtSecret, user.Email)
 	if err != nil {
 		return nil, apperr.Internal("users.tokens", err)
 	}
@@ -66,10 +57,6 @@ func (h *UserHandler) Register(c *gin.Context) {
 		return
 	}
 
-	// Devolvemos el mismo LoginResponse que Login (access + refresh + user)
-	// directamente, sin envelope {data:...}, igual que el endpoint Login. Asi el
-	// cliente puede usar el mismo codigo de deserializacion y se evita la
-	// doble llamada (register + login) que tenia antes.
 	resp, apierr := h.issueTokens(user)
 	if apierr != nil {
 		Respond(c, apierr)
@@ -105,41 +92,40 @@ func (h *UserHandler) Refresh(c *gin.Context) {
 		return
 	}
 
-	token, err := jwt.Parse(req.RefreshToken, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("metodo de firma inesperado")
-		}
-		return h.jwtSecret, nil
-	})
-	if err != nil || !token.Valid {
+	claims, err := token.ParseToken(h.jwtSecret, req.RefreshToken)
+	if err != nil {
 		Respond(c, apperr.Unauthorized("users.refresh", "refresh token invalido"))
 		return
 	}
-
-	claims, ok := token.Claims.(jwt.MapClaims)
-	if !ok || claims["type"] != "refresh" {
+	if tokenType, _ := claims[token.ClaimType].(string); tokenType != token.TypeRefresh {
+		Respond(c, apperr.Unauthorized("users.refresh", "token invalido"))
+		return
+	}
+	email, ok := claims[token.ClaimEmail].(string)
+	if !ok || email == "" {
 		Respond(c, apperr.Unauthorized("users.refresh", "token invalido"))
 		return
 	}
 
-	userID := int64(claims["user_id"].(float64))
+	// Verifica que el usuario siga existiendo/activo y emite tokens nuevos con
+	// el email normalizado del usuario.
+	user, err := h.service.GetByEmail(c.Request.Context(), email)
+	if err != nil {
+		var ae *apperr.AppError
+		if errors.As(err, &ae) && ae.HTTPStatus == http.StatusNotFound {
+			Respond(c, apperr.Unauthorized("users.refresh", "refresh token invalido"))
+			return
+		}
+		Respond(c, err)
+		return
+	}
 
-	newAccessToken := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"user_id": userID,
-		"exp":     time.Now().Add(time.Hour).Unix(),
-	})
-	newAccessTokenString, err := newAccessToken.SignedString(h.jwtSecret)
+	newAccessTokenString, err := token.IssueAccessToken(h.jwtSecret, user.Email)
 	if err != nil {
 		Respond(c, apperr.Internal("users.refresh", err))
 		return
 	}
-
-	newRefreshToken := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
-		"user_id": userID,
-		"type":    "refresh",
-		"exp":     time.Now().Add(30 * 24 * time.Hour).Unix(),
-	})
-	newRefreshTokenString, err := newRefreshToken.SignedString(h.jwtSecret)
+	newRefreshTokenString, err := token.IssueRefreshToken(h.jwtSecret, user.Email)
 	if err != nil {
 		Respond(c, apperr.Internal("users.refresh", err))
 		return
@@ -164,5 +150,6 @@ func (h *UserHandler) GetProfile(c *gin.Context) {
 		return
 	}
 
-	response.OK(c, user)
+	// Endpoint publico: solo exponemos datos publicos (sin email ni otros PII).
+	response.OK(c, user.Public())
 }

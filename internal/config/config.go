@@ -39,16 +39,23 @@ func Load() *Config {
 		log.Println("no se encontró .env, usando variables del sistema")
 	}
 
+	// Aceptamos APP_ENV (usado por docker-compose/.env y main) y ENV (legacy).
+	env := getEnv("APP_ENV", getEnv("ENV", "development"))
+	// MinIO: aceptamos tanto MINIO_ACCESS_KEY/SECRET_KEY como los nombres
+	// habituales MINIO_ROOT_USER/PASSWORD.
+	minioAccess := getEnv("MINIO_ACCESS_KEY", getEnv("MINIO_ROOT_USER", "minioadmin"))
+	minioSecret := getEnv("MINIO_SECRET_KEY", getEnv("MINIO_ROOT_PASSWORD", "minioadmin"))
+
 	return &Config{
 		Port:        getEnv("PORT", "8080"),
 		DatabaseURL: getEnv("DATABASE_URL", "postgres://user:pass@localhost:5432/accesspath?sslmode=disable"),
 		RedisURL:    getEnv("REDIS_URL", "redis://localhost:6379"),
 		JWTSecret:   getEnv("JWT_SECRET", "cambia-esto-en-produccion"),
-		Env:         getEnv("ENV", "development"),
+		Env:         env,
 
 		MinioEndpoint:      getEnv("MINIO_ENDPOINT", "localhost:9000"),
-		MinioAccessKey:     getEnv("MINIO_ACCESS_KEY", "minioadmin"),
-		MinioSecretKey:     getEnv("MINIO_SECRET_KEY", "minioadmin"),
+		MinioAccessKey:     minioAccess,
+		MinioSecretKey:     minioSecret,
 		MinioBucket:        getEnv("MINIO_BUCKET", "accesspath"),
 		MinioUseSSL:        getEnv("MINIO_USE_SSL", "false") == "true",
 		MinioPublicBaseURL: getEnv("MINIO_PUBLIC_BASE_URL", ""),

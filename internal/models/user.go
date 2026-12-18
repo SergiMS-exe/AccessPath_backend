@@ -12,6 +12,26 @@ type User struct {
 	DeletedAt *time.Time `db:"deleted_at" json:"deleted_at,omitempty"`
 }
 
+// PublicUser es la vista publica de un usuario (GET /users/:id). Omite datos
+// personales como el email para no filtrar PII en un endpoint sin autenticar.
+type PublicUser struct {
+	ID        int64     `json:"id"`
+	Code      string    `json:"code"`
+	Username  string    `json:"username"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (u *User) Public() PublicUser {
+	return PublicUser{
+		ID:        u.ID,
+		Code:      u.Code,
+		Username:  u.Username,
+		CreatedAt: u.CreatedAt,
+		UpdatedAt: u.UpdatedAt,
+	}
+}
+
 type UserWithPassword struct {
 	User
 	PasswordHash string `db:"password_hash" json:"-"`
@@ -20,14 +40,14 @@ type UserWithPassword struct {
 type CreateUserRequest struct {
 	// Username es opcional: si llega vacio se genera a partir del email en el
 	// servicio para no obligar al usuario a inventar uno.
-	Username string `json:"username"`
-	Email    string `json:"email" binding:"required,email"`
-	Password string `json:"password" binding:"required,min=6"`
+	Username string `json:"username" binding:"max=100"`
+	Email    string `json:"email" binding:"required,email,max=255"`
+	Password string `json:"password" binding:"required,min=6,max=72"`
 }
 
 type LoginRequest struct {
-	Email    string `json:"email" binding:"required,email"`
-	Password string `json:"password" binding:"required"`
+	Email    string `json:"email" binding:"required,email,max=255"`
+	Password string `json:"password" binding:"required,max=72"`
 }
 
 type LoginResponse struct {

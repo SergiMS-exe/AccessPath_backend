@@ -21,9 +21,10 @@ func (f *PhotoSvc) Upload(ctx context.Context, data []byte) (string, string, err
 
 // SvcUser es un stub de services.UserService.
 type SvcUser struct {
-	GetByIDFn  func(ctx context.Context, id int64) (*models.User, error)
-	RegisterFn func(ctx context.Context, req models.CreateUserRequest) (*models.User, error)
-	LoginFn    func(ctx context.Context, req models.LoginRequest) (*models.User, error)
+	GetByIDFn    func(ctx context.Context, id int64) (*models.User, error)
+	GetByEmailFn func(ctx context.Context, email string) (*models.User, error)
+	RegisterFn   func(ctx context.Context, req models.CreateUserRequest) (*models.User, error)
+	LoginFn      func(ctx context.Context, req models.LoginRequest) (*models.User, error)
 }
 
 func (f *SvcUser) GetByID(ctx context.Context, id int64) (*models.User, error) {
@@ -31,6 +32,13 @@ func (f *SvcUser) GetByID(ctx context.Context, id int64) (*models.User, error) {
 		return f.GetByIDFn(ctx, id)
 	}
 	return nil, errors.New("SvcUser.GetByID not stubbed")
+}
+
+func (f *SvcUser) GetByEmail(ctx context.Context, email string) (*models.User, error) {
+	if f.GetByEmailFn != nil {
+		return f.GetByEmailFn(ctx, email)
+	}
+	return nil, errors.New("SvcUser.GetByEmail not stubbed")
 }
 
 func (f *SvcUser) Register(ctx context.Context, req models.CreateUserRequest) (*models.User, error) {
@@ -192,10 +200,10 @@ type SvcCollection struct {
 	GetByUserFn   func(ctx context.Context, userID int64) ([]models.Collection, error)
 	GetByIDFn     func(ctx context.Context, id int64) (*models.Collection, error)
 	CreateFn      func(ctx context.Context, req models.CreateCollectionRequest) (*models.Collection, error)
-	DeleteFn      func(ctx context.Context, id int64) error
-	AddPlaceFn    func(ctx context.Context, collectionID, placeID int64) error
-	RemovePlaceFn func(ctx context.Context, collectionID, placeID int64) error
-	GetPlacesFn   func(ctx context.Context, collectionID int64) ([]models.Place, error)
+	DeleteFn      func(ctx context.Context, id, userID int64) error
+	AddPlaceFn    func(ctx context.Context, collectionID, placeID, userID int64) error
+	RemovePlaceFn func(ctx context.Context, collectionID, placeID, userID int64) error
+	GetPlacesFn   func(ctx context.Context, collectionID, userID int64) ([]models.Place, error)
 }
 
 func (f *SvcCollection) GetByUser(ctx context.Context, userID int64) ([]models.Collection, error) {
@@ -219,30 +227,30 @@ func (f *SvcCollection) Create(ctx context.Context, req models.CreateCollectionR
 	return nil, errors.New("SvcCollection.Create not stubbed")
 }
 
-func (f *SvcCollection) Delete(ctx context.Context, id int64) error {
+func (f *SvcCollection) Delete(ctx context.Context, id, userID int64) error {
 	if f.DeleteFn != nil {
-		return f.DeleteFn(ctx, id)
+		return f.DeleteFn(ctx, id, userID)
 	}
 	return errors.New("SvcCollection.Delete not stubbed")
 }
 
-func (f *SvcCollection) AddPlace(ctx context.Context, collectionID, placeID int64) error {
+func (f *SvcCollection) AddPlace(ctx context.Context, collectionID, placeID, userID int64) error {
 	if f.AddPlaceFn != nil {
-		return f.AddPlaceFn(ctx, collectionID, placeID)
+		return f.AddPlaceFn(ctx, collectionID, placeID, userID)
 	}
 	return errors.New("SvcCollection.AddPlace not stubbed")
 }
 
-func (f *SvcCollection) RemovePlace(ctx context.Context, collectionID, placeID int64) error {
+func (f *SvcCollection) RemovePlace(ctx context.Context, collectionID, placeID, userID int64) error {
 	if f.RemovePlaceFn != nil {
-		return f.RemovePlaceFn(ctx, collectionID, placeID)
+		return f.RemovePlaceFn(ctx, collectionID, placeID, userID)
 	}
 	return errors.New("SvcCollection.RemovePlace not stubbed")
 }
 
-func (f *SvcCollection) GetPlaces(ctx context.Context, collectionID int64) ([]models.Place, error) {
+func (f *SvcCollection) GetPlaces(ctx context.Context, collectionID, userID int64) ([]models.Place, error) {
 	if f.GetPlacesFn != nil {
-		return f.GetPlacesFn(ctx, collectionID)
+		return f.GetPlacesFn(ctx, collectionID, userID)
 	}
 	return nil, errors.New("SvcCollection.GetPlaces not stubbed")
 }

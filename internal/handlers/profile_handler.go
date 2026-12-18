@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"accesspath/internal/middleware"
 	"accesspath/internal/models"
 	"accesspath/internal/services"
 	"accesspath/pkg/apperr"
@@ -27,9 +26,8 @@ func NewProfileHandler(service services.ProfileService) *ProfileHandler {
 // @Success      200  {object}  map[string]models.ProfileResponse
 // @Router       /me/profile [get]
 func (h *ProfileHandler) Get(c *gin.Context) {
-	userID, ok := middleware.UserID(c)
+	userID, ok := RequireUserID(c, "profile.get")
 	if !ok {
-		Respond(c, apperr.Unauthorized("profile.get", "token requerido"))
 		return
 	}
 	profile, err := h.service.Get(c.Request.Context(), userID)
@@ -50,14 +48,17 @@ func (h *ProfileHandler) Get(c *gin.Context) {
 // @Success      200  {object}  map[string]models.ProfileResponse
 // @Router       /me/profile [put]
 func (h *ProfileHandler) Set(c *gin.Context) {
-	userID, ok := middleware.UserID(c)
+	userID, ok := RequireUserID(c, "profile.set")
 	if !ok {
-		Respond(c, apperr.Unauthorized("profile.set", "token requerido"))
 		return
 	}
 	var req models.ProfileRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		Respond(c, apperr.BadRequest("profile.set", "profile.invalid_body",
+		Respond(c, apperr.BadRequest("profile.set", "profile.invalid_body", err.Error()))
+		return
+	}
+	if !req.Consent {
+		Respond(c, apperr.BadRequest("profile.set", "profile.consent_required",
 			"se requiere consentimiento explicito"))
 		return
 	}
@@ -77,9 +78,8 @@ func (h *ProfileHandler) Set(c *gin.Context) {
 // @Success      204
 // @Router       /me/profile [delete]
 func (h *ProfileHandler) Delete(c *gin.Context) {
-	userID, ok := middleware.UserID(c)
+	userID, ok := RequireUserID(c, "profile.delete")
 	if !ok {
-		Respond(c, apperr.Unauthorized("profile.delete", "token requerido"))
 		return
 	}
 	if err := h.service.Delete(c.Request.Context(), userID); Respond(c, err) {

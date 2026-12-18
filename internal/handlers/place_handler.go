@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"strings"
 
-	"accesspath/internal/middleware"
 	"accesspath/internal/models"
 	"accesspath/internal/services"
 	"accesspath/pkg/apperr"
+	"accesspath/pkg/limits"
 	"accesspath/pkg/response"
 	"accesspath/pkg/validate"
 
@@ -25,10 +25,16 @@ func NewPlaceHandler(service services.PlaceService) *PlaceHandler {
 }
 
 func (h *PlaceHandler) GetAll(c *gin.Context) {
+	limit := limits.ClampInt(parseIntOrDefault(c.Query("limit"), limits.DefaultPlacesLimit),
+		limits.DefaultPlacesLimit, 1, limits.MaxPlacesLimit)
+	offset := parseIntOrDefault(c.Query("offset"), 0)
+	if offset < 0 {
+		offset = 0
+	}
 	filters := models.PlaceFilters{
 		Search: c.Query("search"),
-		Limit:  parseIntOrDefault(c.Query("limit"), 20),
-		Offset: parseIntOrDefault(c.Query("offset"), 0),
+		Limit:  limit,
+		Offset: offset,
 	}
 
 	result, err := h.service.GetAll(c.Request.Context(), filters)
@@ -100,12 +106,14 @@ func (h *PlaceHandler) GetByBounds(c *gin.Context) {
 		return
 	}
 
+	limit := limits.ClampInt(parseIntOrDefault(c.Query("limit"), limits.DefaultMapLimit),
+		limits.DefaultMapLimit, 1, limits.MaxMapLimit)
 	filters := models.BoundsFilter{
 		MinLat: minLat,
 		MaxLat: maxLat,
 		MinLng: minLng,
 		MaxLng: maxLng,
-		Limit:  parseIntOrDefault(c.Query("limit"), 100),
+		Limit:  limit,
 	}
 
 	places, err := h.service.GetByBounds(c.Request.Context(), filters)
@@ -133,12 +141,23 @@ func (h *PlaceHandler) GetNearby(c *gin.Context) {
 		return
 	}
 
+	radius := parseFloatOrDefault(c.Query("radius"), 5)
+	if radius <= 0 || radius > 100 {
+		Respond(c, apperr.Validation("places.nearby", "radius", "debe estar entre 0 y 100 km"))
+		return
+	}
+	limit := limits.ClampInt(parseIntOrDefault(c.Query("limit"), limits.DefaultPlacesLimit),
+		limits.DefaultPlacesLimit, 1, limits.MaxPlacesLimit)
+	offset := parseIntOrDefault(c.Query("offset"), 0)
+	if offset < 0 {
+		offset = 0
+	}
 	filters := models.NearbyFilter{
 		Lat:    lat,
 		Lng:    lng,
-		Radius: parseFloatOrDefault(c.Query("radius"), 5),
-		Limit:  parseIntOrDefault(c.Query("limit"), 20),
-		Offset: parseIntOrDefault(c.Query("offset"), 0),
+		Radius: radius,
+		Limit:  limit,
+		Offset: offset,
 	}
 
 	places, err := h.service.GetNearby(c.Request.Context(), filters)
@@ -193,13 +212,8 @@ func (h *PlaceHandler) Search(c *gin.Context) {
 		return
 	}
 
-	limit := parseIntOrDefault(c.Query("limit"), 10)
-	if limit < 1 {
-		limit = 10
-	}
-	if limit > 20 {
-		limit = 20
-	}
+	limit := limits.ClampInt(parseIntOrDefault(c.Query("limit"), limits.DefaultSearchLimit),
+		limits.DefaultSearchLimit, 1, limits.MaxSearchLimit)
 
 	opts := models.SearchOptions{
 		Query: q,
@@ -258,9 +272,8 @@ func (h *PlaceHandler) ImportFromCatalog(c *gin.Context) {
 		return
 	}
 
-	userID, ok := middleware.UserID(c)
+	userID, ok := RequireUserID(c, "places.import")
 	if !ok {
-		Respond(c, apperr.Unauthorized("places.import", "token requerido"))
 		return
 	}
 
@@ -298,12 +311,11 @@ func (h *PlaceHandler) ResolveLink(c *gin.Context) {
 
 	// El endpoint es autenticado (para poder limitar el uso por usuario),
 	// aunque el enlace no se asocia a ninguna fila.
-	if _, ok := middleware.UserID(c); !ok {
-		Respond(c, apperr.Unauthorized("places.resolve_link", "token requerido"))
+	if _, ok := RequireUserID(c, "places.resolve_link"); !ok {
 		return
 	}
 
-	if err := validate.MaxLen(req.URL, "url", 2048); err != nil {
+	if err := validate.MaxLen(req.URL, "url", limits.MaxSourceURLRunes); err != nil {
 		Respond(c, apperr.Validation("places.resolve_link", "url", err.Error()))
 		return
 	}
@@ -329,9 +341,8 @@ func (h *PlaceHandler) ResolveLink(c *gin.Context) {
 // @Failure      401  {object}  map[string]string
 // @Router       /places/community [post]
 func (h *PlaceHandler) CreateCommunity(c *gin.Context) {
-	userID, ok := middleware.UserID(c)
+	userID, ok := RequireUserID(c, "places.community")
 	if !ok {
-		Respond(c, apperr.Unauthorized("places.community", "token requerido"))
 		return
 	}
 
@@ -339,6 +350,24 @@ func (h *PlaceHandler) CreateCommunity(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		Respond(c, apperr.BadRequest("places.community", "places.invalid_body", err.Error()))
 		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	req.Address = strings.TrimSpace(req.Address)
+	if req.Category != nil {
+		trimmed := strings.TrimSpace(*req.Category)
+		req.Category = &trimmed
+	}
+	if req.Description != nil {
+		trimmed := strings.TrimSpace(*req.Description)
+		req.Description = &trimmed
+	}
+	if req.SourceURL != nil {
+		trimmed := strings.TrimSpace(*req.SourceURL)
+		req.SourceURL = &trimmed
+	}
+	if req.GoogleFTID != nil {
+		trimmed := strings.TrimSpace(*req.GoogleFTID)
+		req.GoogleFTID = &trimmed
 	}
 
 	if err := validateCommunityRequest(req); err != nil {
@@ -366,13 +395,13 @@ func validateCommunityRequest(req models.CreateCommunityPlaceRequest) *apperr.Ap
 	if err := validate.NonEmpty(req.Name, "name"); err != nil {
 		return apperr.Validation(op, "name", err.Error())
 	}
-	if err := validate.MaxLen(req.Name, "name", 255); err != nil {
+	if err := validate.MaxLen(req.Name, "name", limits.MaxNameRunes); err != nil {
 		return apperr.Validation(op, "name", err.Error())
 	}
 	if err := validate.NonEmpty(req.Address, "address"); err != nil {
 		return apperr.Validation(op, "address", err.Error())
 	}
-	if err := validate.MaxLen(req.Address, "address", 500); err != nil {
+	if err := validate.MaxLen(req.Address, "address", limits.MaxAddressRunes); err != nil {
 		return apperr.Validation(op, "address", err.Error())
 	}
 	if err := validate.Lat(req.Latitude); err != nil {
@@ -382,22 +411,22 @@ func validateCommunityRequest(req models.CreateCommunityPlaceRequest) *apperr.Ap
 		return apperr.Validation(op, "longitude", err.Error())
 	}
 	if req.Category != nil {
-		if err := validate.MaxLen(*req.Category, "category", 100); err != nil {
+		if err := validate.MaxLen(*req.Category, "category", limits.MaxCategoryRunes); err != nil {
 			return apperr.Validation(op, "category", err.Error())
 		}
 	}
 	if req.Description != nil {
-		if err := validate.MaxLen(*req.Description, "description", 2000); err != nil {
+		if err := validate.MaxLen(*req.Description, "description", limits.MaxDescriptionRunes); err != nil {
 			return apperr.Validation(op, "description", err.Error())
 		}
 	}
 	if req.SourceURL != nil {
-		if err := validate.MaxLen(*req.SourceURL, "source_url", 2048); err != nil {
+		if err := validate.MaxLen(*req.SourceURL, "source_url", limits.MaxSourceURLRunes); err != nil {
 			return apperr.Validation(op, "source_url", err.Error())
 		}
 	}
 	if req.GoogleFTID != nil {
-		if err := validate.MaxLen(*req.GoogleFTID, "google_ftid", 128); err != nil {
+		if err := validate.MaxLen(*req.GoogleFTID, "google_ftid", limits.MaxGoogleFTIDRunes); err != nil {
 			return apperr.Validation(op, "google_ftid", err.Error())
 		}
 	}
@@ -405,14 +434,53 @@ func validateCommunityRequest(req models.CreateCommunityPlaceRequest) *apperr.Ap
 }
 
 func (h *PlaceHandler) Create(c *gin.Context) {
-	userID, ok := middleware.UserID(c)
+	userID, ok := RequireUserID(c, "places.create")
 	if !ok {
-		Respond(c, apperr.Unauthorized("places.create", "token requerido"))
 		return
 	}
 	var req models.CreatePlaceRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		Respond(c, apperr.BadRequest("places.create", "places.invalid_body", err.Error()))
+		return
+	}
+	op := "places.create"
+	req.Name = strings.TrimSpace(req.Name)
+	if err := validate.NonEmpty(req.Name, "name"); err != nil {
+		Respond(c, apperr.Validation(op, "name", err.Error()))
+		return
+	}
+	if err := validate.MaxLen(req.Name, "name", limits.MaxNameRunes); err != nil {
+		Respond(c, apperr.Validation(op, "name", err.Error()))
+		return
+	}
+	if req.Address == nil {
+		Respond(c, apperr.Validation(op, "address", "la direccion es obligatoria"))
+		return
+	}
+	trimmedAddress := strings.TrimSpace(*req.Address)
+	if err := validate.NonEmpty(trimmedAddress, "address"); err != nil {
+		Respond(c, apperr.Validation(op, "address", err.Error()))
+		return
+	}
+	if err := validate.MaxLen(trimmedAddress, "address", limits.MaxAddressRunes); err != nil {
+		Respond(c, apperr.Validation(op, "address", err.Error()))
+		return
+	}
+	req.Address = &trimmedAddress
+	if req.Description != nil {
+		trimmed := strings.TrimSpace(*req.Description)
+		if err := validate.MaxLen(trimmed, "description", limits.MaxDescriptionRunes); err != nil {
+			Respond(c, apperr.Validation(op, "description", err.Error()))
+			return
+		}
+		req.Description = &trimmed
+	}
+	if err := validate.Lat(req.Latitude); err != nil {
+		Respond(c, apperr.Validation(op, "latitude", err.Error()))
+		return
+	}
+	if err := validate.Lng(req.Longitude); err != nil {
+		Respond(c, apperr.Validation(op, "longitude", err.Error()))
 		return
 	}
 	req.CreatedBy = userID
@@ -433,9 +501,8 @@ func (h *PlaceHandler) Update(c *gin.Context) {
 		return
 	}
 
-	userID, ok := middleware.UserID(c)
+	userID, ok := RequireUserID(c, "places.update")
 	if !ok {
-		Respond(c, apperr.Unauthorized("places.update", "token requerido"))
 		return
 	}
 
@@ -444,29 +511,39 @@ func (h *PlaceHandler) Update(c *gin.Context) {
 		Respond(c, apperr.BadRequest("places.update", "places.invalid_body", err.Error()))
 		return
 	}
+	op := "places.update"
+	req.Name = strings.TrimSpace(req.Name)
+	if err := validate.NonEmpty(req.Name, "name"); err != nil {
+		Respond(c, apperr.Validation(op, "name", err.Error()))
+		return
+	}
+	if err := validate.MaxLen(req.Name, "name", limits.MaxNameRunes); err != nil {
+		Respond(c, apperr.Validation(op, "name", err.Error()))
+		return
+	}
 	if err := validate.Lat(req.Latitude); err != nil {
-		Respond(c, apperr.Validation("places.update", "latitude", err.Error()))
+		Respond(c, apperr.Validation(op, "latitude", err.Error()))
 		return
 	}
 	if err := validate.Lng(req.Longitude); err != nil {
-		Respond(c, apperr.Validation("places.update", "longitude", err.Error()))
-		return
-	}
-	if err := validate.MaxLen(req.Name, "name", 255); err != nil {
-		Respond(c, apperr.Validation("places.update", "name", err.Error()))
+		Respond(c, apperr.Validation(op, "longitude", err.Error()))
 		return
 	}
 	if req.Address != nil {
-		if err := validate.MaxLen(*req.Address, "address", 500); err != nil {
-			Respond(c, apperr.Validation("places.update", "address", err.Error()))
+		trimmed := strings.TrimSpace(*req.Address)
+		if err := validate.MaxLen(trimmed, "address", limits.MaxAddressRunes); err != nil {
+			Respond(c, apperr.Validation(op, "address", err.Error()))
 			return
 		}
+		req.Address = &trimmed
 	}
 	if req.Description != nil {
-		if err := validate.MaxLen(*req.Description, "description", 2000); err != nil {
-			Respond(c, apperr.Validation("places.update", "description", err.Error()))
+		trimmed := strings.TrimSpace(*req.Description)
+		if err := validate.MaxLen(trimmed, "description", limits.MaxDescriptionRunes); err != nil {
+			Respond(c, apperr.Validation(op, "description", err.Error()))
 			return
 		}
+		req.Description = &trimmed
 	}
 
 	place, err := h.service.Update(c.Request.Context(), id, userID, req)
@@ -485,9 +562,8 @@ func (h *PlaceHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	userID, ok := middleware.UserID(c)
+	userID, ok := RequireUserID(c, "places.delete")
 	if !ok {
-		Respond(c, apperr.Unauthorized("places.delete", "token requerido"))
 		return
 	}
 

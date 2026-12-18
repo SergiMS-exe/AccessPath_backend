@@ -105,6 +105,12 @@ func Unauthorized(op, user string) *AppError {
 	return New(op, "unauthorized", http.StatusUnauthorized, user, nil)
 }
 
+// Forbidden error 403: el usuario esta autenticado pero no puede operar sobre
+// el recurso (p.ej. una coleccion de otro usuario).
+func Forbidden(op, user string) *AppError {
+	return New(op, "forbidden", http.StatusForbidden, user, nil)
+}
+
 // TooManyRequests error 429. Usado por el middleware de rate limit cuando se
 // supera el cupo por ventana (OWASP API4).
 func TooManyRequests(op string) *AppError {

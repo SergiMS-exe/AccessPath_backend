@@ -12,6 +12,7 @@ import (
 	"accesspath/internal/handlers"
 	"accesspath/internal/models"
 	"accesspath/internal/services"
+	"accesspath/pkg/token"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
@@ -205,7 +206,7 @@ func TestUserHandler_Refresh_MalformedTokenReturns401(t *testing.T) {
 }
 
 func TestUserHandler_Refresh_AccessTokenRejectedAs401(t *testing.T) {
-	tok := signTestToken(t, testJWTSecret, 42, time.Now().Add(time.Hour), "")
+	tok := signTestToken(t, testJWTSecret, "ana@example.com", time.Now().Add(time.Hour), "")
 
 	h := handlers.NewUserHandler(&fakes.SvcUser{}, testJWTSecret)
 	r := gin.New()
@@ -219,7 +220,7 @@ func TestUserHandler_Refresh_AccessTokenRejectedAs401(t *testing.T) {
 
 func TestUserHandler_Refresh_DifferentSecretReturns401(t *testing.T) {
 	tok := signTestToken(t, "OTHER-SECRET-DIFFERENT-32-CHARS-XYZ",
-		42, time.Now().Add(time.Hour), "refresh")
+		"ana@example.com", time.Now().Add(time.Hour), "refresh")
 
 	h := handlers.NewUserHandler(&fakes.SvcUser{}, testJWTSecret)
 	r := gin.New()
@@ -232,9 +233,14 @@ func TestUserHandler_Refresh_DifferentSecretReturns401(t *testing.T) {
 }
 
 func TestUserHandler_Refresh_ValidRefreshTokenReturns200(t *testing.T) {
-	tok := signTestToken(t, testJWTSecret, 42, time.Now().Add(time.Hour), "refresh")
+	tok := signTestToken(t, testJWTSecret, "ana@example.com", time.Now().Add(time.Hour), "refresh")
+	svc := &fakes.SvcUser{}
+	svc.GetByEmailFn = func(_ context.Context, email string) (*models.User, error) {
+		assert.Equal(t, "ana@example.com", email)
+		return &models.User{ID: 7, Username: "ana", Email: email}, nil
+	}
 
-	h := handlers.NewUserHandler(&fakes.SvcUser{}, testJWTSecret)
+	h := handlers.NewUserHandler(svc, testJWTSecret)
 	r := gin.New()
 	r.POST("/auth/refresh", h.Refresh)
 
@@ -251,6 +257,10 @@ func TestUserHandler_Refresh_ValidRefreshTokenReturns200(t *testing.T) {
 	assert.NotEmpty(t, body.Token, "se emite nuevo access token")
 	assert.NotEmpty(t, body.RefreshToken, "se emite nuevo refresh token")
 	assert.NotEqual(t, tok, body.RefreshToken, "refresh token es rotatorio")
+	claims, err := token.ParseToken(testJWTSecret, body.Token)
+	require.NoError(t, err)
+	assert.Equal(t, "ana@example.com", claims[token.ClaimEmail])
+	assert.NotContains(t, claims, "user_id")
 }
 
 // --- GetProfile -----------------------------------------------------------
@@ -270,7 +280,7 @@ func TestUserHandler_GetProfile_InvalidIDReturns400(t *testing.T) {
 func TestUserHandler_GetProfile_HappyPathReturns200(t *testing.T) {
 	svc := &fakes.SvcUser{}
 	svc.GetByIDFn = func(_ context.Context, id int64) (*models.User, error) {
-		return &models.User{ID: id, Username: "x"}, nil
+		return &models.User{ID: id, Username: "x", Email: "privado@example.com"}, nil
 	}
 	h := handlers.NewUserHandler(svc, testJWTSecret)
 	r := gin.New()
@@ -279,21 +289,22 @@ func TestUserHandler_GetProfile_HappyPathReturns200(t *testing.T) {
 	w := userDo(r, http.MethodGet, "/users/7", "")
 
 	assert.Equal(t, http.StatusOK, w.Code)
+	assert.NotContains(t, w.Body.String(), "privado@example.com",
+		"el perfil publico no debe exponer el email")
 }
 
 // --- helpers --------------------------------------------------------------
 
-func signTestToken(t *testing.T, secret string, userID int64, exp time.Time, withType string) string {
+func signTestToken(t *testing.T, secret, email string, exp time.Time, withType string) string {
 	t.Helper()
 	claims := jwt.MapClaims{
-		"user_id": userID,
-		"exp":     exp.Unix(),
+		token.ClaimEmail: email,
+		"exp":            exp.Unix(),
 	}
 	if withType != "" {
-		claims["type"] = withType
+		claims[token.ClaimType] = withType
 	}
-	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	signed, err := tok.SignedString([]byte(secret))
+	signed, err := token.IssueToken(secret, claims)
 	require.NoError(t, err)
 	return signed
 }

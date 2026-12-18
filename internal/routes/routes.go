@@ -6,6 +6,7 @@ import (
 	"accesspath/internal/config"
 	"accesspath/internal/handlers"
 	"accesspath/internal/middleware"
+	"accesspath/pkg/limits"
 
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
@@ -14,14 +15,15 @@ import (
 )
 
 type Handlers struct {
-	Place        *handlers.PlaceHandler
-	Catalog      *handlers.CatalogHandler
-	Contribution *handlers.ContributionHandler
-	Submission   *handlers.SubmissionHandler
-	Profile      *handlers.ProfileHandler
-	Collection   *handlers.CollectionHandler
-	SavedPlace   *handlers.SavedPlaceHandler
-	User         *handlers.UserHandler
+	Place         *handlers.PlaceHandler
+	Catalog       *handlers.CatalogHandler
+	Contribution  *handlers.ContributionHandler
+	Submission    *handlers.SubmissionHandler
+	Profile       *handlers.ProfileHandler
+	Collection    *handlers.CollectionHandler
+	SavedPlace    *handlers.SavedPlaceHandler
+	User          *handlers.UserHandler
+	EmailResolver middleware.EmailResolver
 }
 
 func Setup(h *Handlers, cache *redis.Client, cfg *config.Config) *gin.Engine {
@@ -30,6 +32,9 @@ func Setup(h *Handlers, cache *redis.Client, cfg *config.Config) *gin.Engine {
 	}
 
 	r := gin.New()
+	// No confiar en cabeceras X-Forwarded-For/X-Real-IP no verificadas: el rate
+	// limit por IP usa c.ClientIP() y debe ser la IP real de la conexion.
+	_ = r.SetTrustedProxies(nil)
 
 	r.Use(gin.Recovery())
 	r.Use(middleware.RequestID())
@@ -43,18 +48,18 @@ func Setup(h *Handlers, cache *redis.Client, cfg *config.Config) *gin.Engine {
 
 	r.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
-	auth := middleware.Auth(cfg.JWTSecret)
+	auth := middleware.Auth(cfg.JWTSecret, h.EmailResolver)
 
 	// Limites de rate limit. Si Redis es nil (cache == nil) el middleware hace
 	// fail-open y deja pasar. OWASP API4 + API6.
-	rlLogin := middleware.RateLimit(cache, middleware.KeyByIP, 5, time.Minute)
-	rlRegister := middleware.RateLimit(cache, middleware.KeyByIP, 3, time.Hour)
-	rlRefresh := middleware.RateLimit(cache, middleware.KeyByIP, 30, time.Minute)
-	rlSearch := middleware.RateLimit(cache, middleware.KeyByIP, 10, time.Second)
+	rlLogin := middleware.RateLimit(cache, middleware.KeyByIP, limits.RateLimitLoginPerMinute, time.Minute)
+	rlRegister := middleware.RateLimit(cache, middleware.KeyByIP, limits.RateLimitRegisterPerHour, time.Hour)
+	rlRefresh := middleware.RateLimit(cache, middleware.KeyByIP, limits.RateLimitRefreshPerMinute, time.Minute)
+	rlSearch := middleware.RateLimit(cache, middleware.KeyByIP, limits.RateLimitSearchPerSecond, time.Second)
 	// Fallback comunitario: resolver enlaces y crear sitios son operaciones
 	// caras y abusables. Plan: 10 enlaces/hora y 5 altas/dia por usuario.
-	rlResolveLink := middleware.RateLimit(cache, middleware.KeyByUserID, 10, time.Hour)
-	rlCommunity := middleware.RateLimit(cache, middleware.KeyByUserID, 5, 24*time.Hour)
+	rlResolveLink := middleware.RateLimit(cache, middleware.KeyByUserID, limits.RateLimitResolveLinkPerHour, time.Hour)
+	rlCommunity := middleware.RateLimit(cache, middleware.KeyByUserID, limits.RateLimitCommunityPerDay, 24*time.Hour)
 
 	v1 := r.Group("/api/v1")
 	{
@@ -69,8 +74,10 @@ func Setup(h *Handlers, cache *redis.Client, cfg *config.Config) *gin.Engine {
 		// Users
 		users := v1.Group("/users")
 		{
+			// Perfil publico (sin PII: no expone email).
 			users.GET("/:id", h.User.GetProfile)
-			users.GET("/:id/collections", h.Collection.GetByUser)
+			// Las colecciones solo son visibles para su propietario autenticado.
+			users.GET("/:id/collections", auth, h.Collection.GetByUser)
 		}
 
 		// Catalogo del formulario (reemplaza /categories)

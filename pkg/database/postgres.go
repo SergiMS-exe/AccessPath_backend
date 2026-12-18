@@ -38,9 +38,11 @@ func NewPostgresConnection(databaseURL string) (*pgxpool.Pool, error) {
 	// El primer umbral se fija en 0.2 para que el operador `%` conserve la
 	// semantica que tenia el antiguo `similarity(name, $1) > 0.2`.
 	config.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		// La extension pg_trgm ya la crea la migracion (CREATE EXTENSION). No
+		// ejecutamos LOAD 'pg_trgm' porque requiere privilegios de superusuario
+		// en algunos entornos gestionados; solo fijamos los umbrales.
 		_, err := conn.Exec(ctx,
-			`LOAD 'pg_trgm';
-			 SET pg_trgm.similarity_threshold = 0.2;
+			`SET pg_trgm.similarity_threshold = 0.2;
 			 SET pg_trgm.word_similarity_threshold = 0.5;`)
 		return err
 	}

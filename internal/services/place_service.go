@@ -214,6 +214,14 @@ func (s *pgPlaceService) GetByID(ctx context.Context, id int64) (*models.PlaceDe
 }
 
 func (s *pgPlaceService) Create(ctx context.Context, req models.CreatePlaceRequest) (*models.Place, error) {
+	// Todo lugar creado por un usuario via POST /places nace pendiente de
+	// moderacion y con origen comunitario; nunca se autoverifica.
+	status := moderationPending
+	req.ModerationStatus = &status
+	if req.Source == nil {
+		source := sourceCommunity
+		req.Source = &source
+	}
 	place, err := s.repo.Create(ctx, req)
 	if err != nil {
 		return nil, apperr.Wrap("places.create", err)
@@ -232,8 +240,15 @@ func (s *pgPlaceService) Update(ctx context.Context, id, userID int64, req model
 	if existing.CreatedBy != userID {
 		return nil, ErrNotOwner
 	}
+	if existing.Source != "" && existing.Source != sourceCommunity {
+		return nil, apperr.Forbidden("places.update",
+			"no se puede modificar un lugar importado del catalogo")
+	}
 	place, err := s.repo.Update(ctx, id, req)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, apperr.NotFound("places.update", "Place")
+		}
 		return nil, apperr.Wrap("places.update", err)
 	}
 	return place, nil
@@ -249,6 +264,10 @@ func (s *pgPlaceService) Delete(ctx context.Context, id, userID int64) error {
 	}
 	if existing.CreatedBy != userID {
 		return ErrNotOwner
+	}
+	if existing.Source != "" && existing.Source != sourceCommunity {
+		return apperr.Forbidden("places.delete",
+			"no se puede borrar un lugar importado del catalogo")
 	}
 	if err := s.repo.Delete(ctx, id); err != nil {
 		return apperr.Wrap("places.delete", err)

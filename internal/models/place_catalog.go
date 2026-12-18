@@ -55,8 +55,8 @@ type ResolvedLink struct {
 type CreateCommunityPlaceRequest struct {
 	Name        string  `json:"name" binding:"required"`
 	Address     string  `json:"address"`
-	Latitude    float64 `json:"latitude" binding:"required"`
-	Longitude   float64 `json:"longitude" binding:"required"`
+	Latitude    float64 `json:"latitude"`
+	Longitude   float64 `json:"longitude"`
 	Category    *string `json:"category"`
 	Description *string `json:"description"`
 	SourceURL   *string `json:"source_url"`

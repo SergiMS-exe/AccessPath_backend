@@ -1,8 +1,10 @@
 package middleware_test
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -11,6 +13,7 @@ import (
 
 	"accesspath/internal/middleware"
 	"accesspath/pkg/response"
+	"accesspath/pkg/token"
 
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
@@ -23,25 +26,34 @@ func init() {
 }
 
 const testSecret = "test-secret-32-chars-long-1234567890"
+const testEmail = "ana@example.com"
 
-func signWithSecret(t *testing.T, secret string, userID int64, exp time.Time, withType string) string {
+func signWithSecret(t *testing.T, secret, email string, exp time.Time, withType string) string {
 	t.Helper()
 	claims := jwt.MapClaims{
-		"user_id": userID,
-		"exp":     exp.Unix(),
+		token.ClaimEmail: email,
+		"exp":            exp.Unix(),
 	}
 	if withType != "" {
-		claims["type"] = withType
+		claims[token.ClaimType] = withType
 	}
-	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	signed, err := tok.SignedString([]byte(secret))
+	signed, err := token.IssueToken(secret, claims)
 	require.NoError(t, err)
 	return signed
 }
 
+func resolverFor(email string, userID int64) middleware.EmailResolver {
+	return func(_ context.Context, got string) (int64, error) {
+		if got != email {
+			return 0, errors.New("not found")
+		}
+		return userID, nil
+	}
+}
+
 func newAuthRouter() *gin.Engine {
 	r := gin.New()
-	r.GET("/protected", middleware.Auth(testSecret), func(c *gin.Context) {
+	r.GET("/protected", middleware.Auth(testSecret, resolverFor(testEmail, 42)), func(c *gin.Context) {
 		uid, ok := middleware.UserID(c)
 		if !ok {
 			c.AbortWithStatus(http.StatusInternalServerError)
@@ -108,10 +120,23 @@ func TestAuth_TamperedTokenReturns401(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
 }
 
+func TestAuth_TamperedEncryptedTokenReturns401(t *testing.T) {
+	raw := signWithSecret(t, testSecret, testEmail, time.Now().Add(time.Hour), "")
+	tampered := raw[:len(raw)-2] + "AA"
+	r := newAuthRouter()
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+	req.Header.Set("Authorization", "Bearer "+tampered)
+
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
+}
+
 func TestAuth_AlgNoneReturns401(t *testing.T) {
 	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
 	payload := base64.RawURLEncoding.EncodeToString(
-		[]byte(`{"user_id":123,"exp":9999999999}`),
+		[]byte(`{"email":"ana@example.com","exp":9999999999}`),
 	)
 	noneToken := header + "." + payload + "."
 
@@ -127,7 +152,7 @@ func TestAuth_AlgNoneReturns401(t *testing.T) {
 }
 
 func TestAuth_TokenSignedWithDifferentSecretReturns401(t *testing.T) {
-	wrongSecretToken := signWithSecret(t, "OTHER-SECRET-32-CHARS-LONG-XYZXY", 42, time.Now().Add(time.Hour), "")
+	wrongSecretToken := signWithSecret(t, "OTHER-SECRET-32-CHARS-LONG-XYZXY", testEmail, time.Now().Add(time.Hour), "")
 
 	r := newAuthRouter()
 	w := httptest.NewRecorder()
@@ -137,11 +162,11 @@ func TestAuth_TokenSignedWithDifferentSecretReturns401(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusUnauthorized, w.Code,
-		"token firmado con otro secreto debe rechazarse")
+		"token cifrado/firmado con otro secreto debe rechazarse")
 }
 
 func TestAuth_ExpiredTokenReturns401(t *testing.T) {
-	expired := signWithSecret(t, testSecret, 42, time.Now().Add(-time.Hour), "")
+	expired := signWithSecret(t, testSecret, testEmail, time.Now().Add(-time.Hour), "")
 
 	r := newAuthRouter()
 	w := httptest.NewRecorder()
@@ -155,7 +180,7 @@ func TestAuth_ExpiredTokenReturns401(t *testing.T) {
 }
 
 func TestAuth_RefreshTokenReturns401(t *testing.T) {
-	refreshToken := signWithSecret(t, testSecret, 42, time.Now().Add(time.Hour), "refresh")
+	refreshToken := signWithSecret(t, testSecret, testEmail, time.Now().Add(time.Hour), "refresh")
 
 	r := newAuthRouter()
 	w := httptest.NewRecorder()
@@ -168,18 +193,54 @@ func TestAuth_RefreshTokenReturns401(t *testing.T) {
 		"refresh tokens no pueden pasar por rutas protegidas (solo /auth/refresh)")
 }
 
-func TestAuth_ValidTokenInjectsUserID(t *testing.T) {
-	token := signWithSecret(t, testSecret, 42, time.Now().Add(time.Hour), "")
-
-	r := newAuthRouter()
+func TestAuth_ValidTokenInjectsUserIDFromEmail(t *testing.T) {
+	gotEmail := ""
+	r := gin.New()
+	r.GET("/protected", middleware.Auth(testSecret, func(_ context.Context, email string) (int64, error) {
+		gotEmail = email
+		return 42, nil
+	}), func(c *gin.Context) {
+		uid, ok := middleware.UserID(c)
+		if !ok {
+			c.AbortWithStatus(http.StatusInternalServerError)
+			return
+		}
+		c.Header("X-Test-UserID", strconv.FormatInt(uid, 10))
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	})
+	tok := signWithSecret(t, testSecret, testEmail, time.Now().Add(time.Hour), "")
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Authorization", "Bearer "+tok)
 
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, "42", w.Header().Get("X-Test-UserID"))
+	assert.Equal(t, testEmail, gotEmail)
+}
+
+func TestAuth_TokenOnlyCarriesEncryptedEmail(t *testing.T) {
+	access, err := token.IssueAccessToken(testSecret, testEmail)
+	require.NoError(t, err)
+	assert.NotContains(t, access, ".")
+	assert.NotContains(t, access, "ana@example.com")
+	claims, err := token.ParseToken(testSecret, access)
+	require.NoError(t, err)
+	assert.Equal(t, testEmail, claims[token.ClaimEmail])
+	assert.NotContains(t, claims, "user_id")
+}
+
+func TestAuth_UnknownEmailResolverReturns401(t *testing.T) {
+	tok := signWithSecret(t, testSecret, "otro@example.com", time.Now().Add(time.Hour), "")
+	r := newAuthRouter()
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/protected", nil)
+	req.Header.Set("Authorization", "Bearer "+tok)
+
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
 }
 
 func TestAuth_ResponseEnvelopeOnFailure(t *testing.T) {

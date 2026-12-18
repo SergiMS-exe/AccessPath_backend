@@ -99,6 +99,7 @@ func (r *pgCollectionRepository) GetPlaces(ctx context.Context, collectionID int
 		 FROM place p
 		 JOIN collection_place cp ON p.id = cp.place_id
 		 WHERE cp.collection_id = $1 AND p.deleted_at IS NULL
+		   AND p.moderation_status = 'verified'
 		 ORDER BY cp.added_at DESC`, collectionID)
 	if err != nil {
 		return nil, err

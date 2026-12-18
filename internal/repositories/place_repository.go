@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"accesspath/internal/models"
+	"accesspath/pkg/limits"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -50,8 +51,14 @@ const aggSelect = `
 	c.id AS criterion_id, c.key AS criterion_key, c.prompt, c.is_blocking, c.profile_tags, c.sort_order AS criterion_sort`
 
 func (r *pgPlaceRepository) FindAll(ctx context.Context, filters models.PlaceFilters) ([]models.Place, int, error) {
-	if filters.Limit == 0 {
-		filters.Limit = 20
+	if filters.Limit <= 0 {
+		filters.Limit = limits.DefaultPlacesLimit
+	}
+	if filters.Limit > limits.MaxPlacesLimit {
+		filters.Limit = limits.MaxPlacesLimit
+	}
+	if filters.Offset < 0 {
+		filters.Offset = 0
 	}
 
 	var total int
@@ -115,8 +122,11 @@ func (r *pgPlaceRepository) FindByCode(ctx context.Context, code string) (*model
 
 // FindByBounds devuelve lugares publicados dentro del bounding box (para el mapa).
 func (r *pgPlaceRepository) FindByBounds(ctx context.Context, f models.BoundsFilter) ([]models.Place, error) {
-	if f.Limit == 0 {
-		f.Limit = 100
+	if f.Limit <= 0 {
+		f.Limit = limits.DefaultMapLimit
+	}
+	if f.Limit > limits.MaxMapLimit {
+		f.Limit = limits.MaxMapLimit
 	}
 
 	rows, err := r.db.Query(ctx,
@@ -141,21 +151,49 @@ func (r *pgPlaceRepository) FindByBounds(ctx context.Context, f models.BoundsFil
 // accesibilidad (published = TRUE), igual que FindByBounds: el listado de
 // "sitios cercanos" es de sitios valorados, no del catalogo entero.
 func (r *pgPlaceRepository) FindNearby(ctx context.Context, f models.NearbyFilter) ([]models.PlaceWithDistance, error) {
-	if f.Limit == 0 {
-		f.Limit = 20
+	if f.Limit <= 0 {
+		f.Limit = limits.DefaultNearbyLimit
 	}
-	if f.Radius == 0 {
-		f.Radius = 5
+	if f.Limit > limits.MaxNearbyLimit {
+		f.Limit = limits.MaxNearbyLimit
+	}
+	if f.Offset < 0 {
+		f.Offset = 0
+	}
+	if f.Radius <= 0 {
+		f.Radius = limits.DefaultNearbyRadiusKm
+	}
+	if f.Radius > limits.MaxNearbyRadiusKm {
+		f.Radius = limits.MaxNearbyRadiusKm
 	}
 
+	// Prefiltro por bounding box (usa indices de lat/lon) y clamp numerico del
+	// acos a [-1, 1] para evitar NaN por redondeo en puntos casi identicos.
 	rows, err := r.db.Query(ctx,
-		`SELECT `+placeColumnsP+`,
-		 (6371 * acos(cos(radians($1)) * cos(radians(p.latitude)) * cos(radians(p.longitude) - radians($2)) + sin(radians($1)) * sin(radians(p.latitude)))) AS distance
-		 FROM place p
+		`WITH origin AS (
+		   SELECT radians($1::double precision) AS lat,
+		          radians($2::double precision) AS lng,
+		          $1::double precision AS lat_deg,
+		          $2::double precision AS lng_deg,
+		          $3::double precision AS radius_km
+		 )
+		 SELECT `+placeColumnsP+`,
+		 (6371 * acos(LEAST(1.0, GREATEST(-1.0,
+		     cos(origin.lat) * cos(radians(p.latitude)) *
+		     cos(radians(p.longitude) - origin.lng) +
+		     sin(origin.lat) * sin(radians(p.latitude)))))) AS distance
+		 FROM place p CROSS JOIN origin
 		 WHERE p.deleted_at IS NULL
 		   AND p.published = TRUE
 		   AND p.moderation_status = 'verified'
-		   AND (6371 * acos(cos(radians($1)) * cos(radians(p.latitude)) * cos(radians(p.longitude) - radians($2)) + sin(radians($1)) * sin(radians(p.latitude)))) < $3
+		   AND p.latitude BETWEEN origin.lat_deg - (origin.radius_km / 111.045)
+		                         AND origin.lat_deg + (origin.radius_km / 111.045)
+		   AND p.longitude BETWEEN origin.lng_deg - (origin.radius_km / (111.045 * GREATEST(cos(origin.lat), 0.01)))
+		                          AND origin.lng_deg + (origin.radius_km / (111.045 * GREATEST(cos(origin.lat), 0.01)))
+		   AND (6371 * acos(LEAST(1.0, GREATEST(-1.0,
+		     cos(origin.lat) * cos(radians(p.latitude)) *
+		     cos(radians(p.longitude) - origin.lng) +
+		     sin(origin.lat) * sin(radians(p.latitude)))))) < origin.radius_km
 		 ORDER BY distance
 		 LIMIT $4 OFFSET $5`,
 		f.Lat, f.Lng, f.Radius, f.Limit, f.Offset)
@@ -250,13 +288,17 @@ func (r *pgPlaceRepository) FindSimilar(ctx context.Context, lat, lng, radiusMet
 		`SELECT `+placeColumns+`
 		 FROM place
 		 WHERE deleted_at IS NULL
-		   AND moderation_status <> 'rejected'
+		   AND moderation_status = 'verified'
 		   AND latitude BETWEEN $1 - ($3 / 111320.0) AND $1 + ($3 / 111320.0)
 		   AND longitude BETWEEN $2 - ($3 / (111320.0 * GREATEST(cos(radians($1)), 0.01)))
 		                        AND $2 + ($3 / (111320.0 * GREATEST(cos(radians($1)), 0.01)))
 		   AND similarity(search_name, accesspath.normalize_text($4)) > 0.3
-		 ORDER BY (6371 * acos(cos(radians($1)) * cos(radians(latitude)) *
-		           cos(radians(longitude) - radians($2)) + sin(radians($1)) * sin(radians(latitude)))) ASC
+		   AND (6371 * acos(LEAST(1.0, GREATEST(-1.0,
+		       cos(radians($1)) * cos(radians(latitude)) *
+		       cos(radians(longitude) - radians($2)) + sin(radians($1)) * sin(radians(latitude)))))) * 1000 < $3
+		 ORDER BY (6371 * acos(LEAST(1.0, GREATEST(-1.0,
+		           cos(radians($1)) * cos(radians(latitude)) *
+		           cos(radians(longitude) - radians($2)) + sin(radians($1)) * sin(radians(latitude)))))) ASC
 		 LIMIT 1`,
 		lat, lng, radiusMeters, name)
 	if err != nil {

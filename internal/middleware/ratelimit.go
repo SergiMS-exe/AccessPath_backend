@@ -1,6 +1,8 @@
 package middleware
 
 import (
+	"context"
+	"strings"
 	"time"
 
 	"accesspath/pkg/apperr"
@@ -14,32 +16,47 @@ import (
 // por usuario autenticado).
 type KeyFunc func(c *gin.Context) string
 
+// rateLimitScript incrementa el contador y fija el TTL en una sola operacion
+// atomica. Asi evitamos la ventana en la que INCR se ejecuta pero EXPIRE no
+// (dejando una key eterna que bloquea al usuario para siempre).
+var rateLimitScript = redis.NewScript(`
+local current = redis.call('INCR', KEYS[1])
+if current == 1 then
+    redis.call('PEXPIRE', KEYS[1], ARGV[1])
+end
+return current
+`)
+
 // RateLimit aplica un limite fijo de `limit` requests por ventana `window`.
-// Backend: Redis INCR + EXPIRE. Si Redis es nil, falla la conexion o el
+// Backend: Redis (script Lua atomico). Si Redis es nil, falla la conexion o el
 // comando, el middleware hace fail-open (deja pasar) para no degradar el
-// servicio si Redis cae. Esto sigue la misma politica de degradacion que el
-// middleware cache (ver internal/middleware/cache.go).
+// servicio si Redis cae.
+//
+// La key incluye ruta, identificador, limite y ventana para que endpoints
+// distintos (o limites distintos) no compartan contador.
 func RateLimit(rdb *redis.Client, key KeyFunc, limit int, window time.Duration) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if rdb == nil || key == nil {
+		if rdb == nil || key == nil || limit <= 0 || window <= 0 {
 			c.Next()
 			return
 		}
 
-		k := "rl:" + key(c)
-		ctx := c.Request.Context()
+		scope := opFromFullPath(c)
+		if scope == "rate_limit" {
+			scope = strings.Trim(c.Request.URL.Path, "/")
+			if scope == "" {
+				scope = "root"
+			}
+		}
+		k := "rl:" + scope + ":" + key(c) + ":" + ItoaForLimit(int64(limit)) + ":" + ItoaForLimit(window.Milliseconds())
 
-		count, err := rdb.Incr(ctx, k).Result()
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+		defer cancel()
+		count, err := rateLimitScript.Run(ctx, rdb, []string{k}, window.Milliseconds()).Int64()
 		if err != nil {
 			// Fail-open: si Redis falla, dejamos pasar para no romper el servicio.
 			c.Next()
 			return
-		}
-		if count == 1 {
-			// Primera vez que vemos la key en esta ventana, fijamos el TTL.
-			// Ignoramos error a proposito: si el EXPIRE falla, la key persistira,
-			// pero la siguiente vez que el backend reinicie Redis ya estara limpia.
-			_ = rdb.Expire(ctx, k, window).Err()
 		}
 
 		if count > int64(limit) {

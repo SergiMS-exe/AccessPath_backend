@@ -80,7 +80,8 @@ func TestRespond_SentinelMappingToCorrectStatus(t *testing.T) {
 	}{
 		{"ErrInvalidCredentials -> 401", services.ErrInvalidCredentials, http.StatusUnauthorized},
 		{"ErrEmailAlreadyUsed -> 400", services.ErrEmailAlreadyUsed, http.StatusBadRequest},
-		{"ErrNotOwner -> 401", services.ErrNotOwner, http.StatusUnauthorized},
+		{"ErrUsernameAlreadyUsed -> 400", services.ErrUsernameAlreadyUsed, http.StatusBadRequest},
+		{"ErrNotOwner -> 403", services.ErrNotOwner, http.StatusForbidden},
 		{"ErrEmptySubmission -> 400", services.ErrEmptySubmission, http.StatusBadRequest},
 		{"ErrContributionNotFound -> 404", services.ErrContributionNotFound, http.StatusNotFound},
 		{"ErrPlaceClosedPermanently -> 400", services.ErrPlaceClosedPermanently, http.StatusBadRequest},

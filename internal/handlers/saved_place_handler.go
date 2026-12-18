@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"accesspath/internal/middleware"
 	"accesspath/internal/services"
 	"accesspath/pkg/apperr"
 	"accesspath/pkg/response"
@@ -31,9 +30,8 @@ func NewSavedPlaceHandler(service services.SavedPlaceService) *SavedPlaceHandler
 // @Failure      500  {object}  map[string]string
 // @Router       /me/saved-places [get]
 func (h *SavedPlaceHandler) List(c *gin.Context) {
-	userID, ok := middleware.UserID(c)
+	userID, ok := RequireUserID(c, "saved_places.list")
 	if !ok {
-		Respond(c, apperr.Unauthorized("saved_places.list", "token requerido"))
 		return
 	}
 
@@ -58,9 +56,8 @@ func (h *SavedPlaceHandler) List(c *gin.Context) {
 // @Failure      404  {object}  map[string]string
 // @Router       /me/saved-places/{placeId} [put]
 func (h *SavedPlaceHandler) Save(c *gin.Context) {
-	userID, ok := middleware.UserID(c)
+	userID, ok := RequireUserID(c, "saved_places.save")
 	if !ok {
-		Respond(c, apperr.Unauthorized("saved_places.save", "token requerido"))
 		return
 	}
 
@@ -91,9 +88,8 @@ func (h *SavedPlaceHandler) Save(c *gin.Context) {
 // @Failure      404  {object}  map[string]string
 // @Router       /me/saved-places/{placeId} [delete]
 func (h *SavedPlaceHandler) Remove(c *gin.Context) {
-	userID, ok := middleware.UserID(c)
+	userID, ok := RequireUserID(c, "saved_places.remove")
 	if !ok {
-		Respond(c, apperr.Unauthorized("saved_places.remove", "token requerido"))
 		return
 	}
 

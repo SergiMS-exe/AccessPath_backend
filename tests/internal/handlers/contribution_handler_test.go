@@ -168,7 +168,7 @@ func TestContributionHandler_Delete_InvalidIDReturns400(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
-func TestContributionHandler_Delete_NotOwnerMapsTo401(t *testing.T) {
+func TestContributionHandler_Delete_NotOwnerMapsTo403(t *testing.T) {
 	svc := &fakes.SvcContribution{}
 	svc.DeleteFn = func(_ context.Context, _, _ int64) (*models.ContributionResult, error) {
 		return nil, services.ErrNotOwner
@@ -179,7 +179,7 @@ func TestContributionHandler_Delete_NotOwnerMapsTo401(t *testing.T) {
 	r.DELETE("/contributions/:id", h.Delete)
 
 	w := contribDo(r, http.MethodDelete, "/contributions/1", "")
-	assert.Equal(t, http.StatusUnauthorized, w.Code)
+	assert.Equal(t, http.StatusForbidden, w.Code)
 }
 
 func TestContributionHandler_Delete_NotFoundMapsTo404(t *testing.T) {

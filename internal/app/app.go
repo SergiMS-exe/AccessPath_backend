@@ -1,8 +1,12 @@
 package app
 
 import (
+	"context"
+	"strings"
+
 	"accesspath/internal/config"
 	"accesspath/internal/handlers"
+	"accesspath/internal/middleware"
 	"accesspath/internal/repositories"
 	"accesspath/internal/routes"
 	"accesspath/internal/services"
@@ -34,14 +38,25 @@ func BuildHandlers(db *pgxpool.Pool, minioClient *minio.Client, cfg *config.Conf
 	savedPlaceSvc := services.NewSavedPlaceService(repos.SavedPlace, repos.Place, accSvc)
 	userSvc := services.NewUserService(repos.User)
 
+	// Resuelve email -> user_id para el middleware de autenticacion (los JWT
+	// solo llevan el email del usuario).
+	resolveEmail := func(ctx context.Context, email string) (int64, error) {
+		user, err := repos.User.FindByEmail(ctx, strings.ToLower(strings.TrimSpace(email)))
+		if err != nil {
+			return 0, err
+		}
+		return user.ID, nil
+	}
+
 	return &routes.Handlers{
-		Place:        handlers.NewPlaceHandler(placeSvc),
-		Catalog:      handlers.NewCatalogHandler(catalogSvc),
-		Contribution: handlers.NewContributionHandler(contribSvc, questionSvc),
-		Submission:   handlers.NewSubmissionHandler(submissionSvc),
-		Profile:      handlers.NewProfileHandler(profileSvc),
-		Collection:   handlers.NewCollectionHandler(collectionSvc),
-		SavedPlace:   handlers.NewSavedPlaceHandler(savedPlaceSvc),
-		User:         handlers.NewUserHandler(userSvc, cfg.JWTSecret),
+		Place:         handlers.NewPlaceHandler(placeSvc),
+		Catalog:       handlers.NewCatalogHandler(catalogSvc),
+		Contribution:  handlers.NewContributionHandler(contribSvc, questionSvc),
+		Submission:    handlers.NewSubmissionHandler(submissionSvc),
+		Profile:       handlers.NewProfileHandler(profileSvc),
+		Collection:    handlers.NewCollectionHandler(collectionSvc),
+		SavedPlace:    handlers.NewSavedPlaceHandler(savedPlaceSvc),
+		User:          handlers.NewUserHandler(userSvc, cfg.JWTSecret),
+		EmailResolver: middleware.EmailResolver(resolveEmail),
 	}
 }

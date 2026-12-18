@@ -56,8 +56,8 @@ type PlaceDetail struct {
 type CreatePlaceRequest struct {
 	Name        string  `json:"name" binding:"required"`
 	Address     *string `json:"address"`
-	Latitude    float64 `json:"latitude" binding:"required"`
-	Longitude   float64 `json:"longitude" binding:"required"`
+	Latitude    float64 `json:"latitude"`
+	Longitude   float64 `json:"longitude"`
 	Description *string `json:"description"`
 	CreatedBy   int64   `json:"-"`
 
@@ -91,8 +91,8 @@ type PlaceSearchItem struct {
 type UpdatePlaceRequest struct {
 	Name        string  `json:"name" binding:"required"`
 	Address     *string `json:"address"`
-	Latitude    float64 `json:"latitude" binding:"required"`
-	Longitude   float64 `json:"longitude" binding:"required"`
+	Latitude    float64 `json:"latitude"`
+	Longitude   float64 `json:"longitude"`
 	Description *string `json:"description"`
 }
 

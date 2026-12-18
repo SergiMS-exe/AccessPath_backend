@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"accesspath/internal/models"
 	"accesspath/internal/services"
 
@@ -69,7 +71,7 @@ func TestUserService_Register_EmailTakenReturnsSentinel(t *testing.T) {
 func TestUserService_Register_AutoGeneratesUsernameWhenEmpty(t *testing.T) {
 	repo := &fakes.RepoUser{}
 	repo.FindByEmailFn = func(_ context.Context, _ string) (*models.UserWithPassword, error) {
-		return nil, errors.New("no rows")
+		return nil, pgx.ErrNoRows
 	}
 	var capturedReq models.CreateUserRequest
 	repo.CreateFn = func(_ context.Context, req models.CreateUserRequest, _ string) (*models.User, error) {
@@ -91,7 +93,7 @@ func TestUserService_Register_AutoGeneratesUsernameWhenEmpty(t *testing.T) {
 func TestUserService_Register_RespectsClientUsername(t *testing.T) {
 	repo := &fakes.RepoUser{}
 	repo.FindByEmailFn = func(_ context.Context, _ string) (*models.UserWithPassword, error) {
-		return nil, errors.New("no rows")
+		return nil, pgx.ErrNoRows
 	}
 	var capturedReq models.CreateUserRequest
 	repo.CreateFn = func(_ context.Context, req models.CreateUserRequest, _ string) (*models.User, error) {
@@ -114,7 +116,7 @@ func TestUserService_Register_RespectsClientUsername(t *testing.T) {
 func TestUserService_Register_HashesPassword(t *testing.T) {
 	repo := &fakes.RepoUser{}
 	repo.FindByEmailFn = func(_ context.Context, _ string) (*models.UserWithPassword, error) {
-		return nil, errors.New("no rows")
+		return nil, pgx.ErrNoRows
 	}
 	var capturedHash string
 	repo.CreateFn = func(_ context.Context, _ models.CreateUserRequest, h string) (*models.User, error) {
@@ -135,7 +137,7 @@ func TestUserService_Register_HashesPassword(t *testing.T) {
 func TestUserService_Register_HappyPath(t *testing.T) {
 	repo := &fakes.RepoUser{}
 	repo.FindByEmailFn = func(_ context.Context, _ string) (*models.UserWithPassword, error) {
-		return nil, errors.New("no rows")
+		return nil, pgx.ErrNoRows
 	}
 	repo.CreateFn = func(_ context.Context, req models.CreateUserRequest, h string) (*models.User, error) {
 		return &models.User{ID: 99, Username: req.Username, Email: req.Email}, nil
@@ -155,7 +157,7 @@ func TestUserService_Register_HappyPath(t *testing.T) {
 func TestUserService_Login_EmailNotFoundReturnsInvalidCredentials(t *testing.T) {
 	repo := &fakes.RepoUser{}
 	repo.FindByEmailFn = func(_ context.Context, _ string) (*models.UserWithPassword, error) {
-		return nil, errors.New("no rows")
+		return nil, pgx.ErrNoRows
 	}
 	svc := newUserSvc(t, repo)
 

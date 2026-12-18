@@ -3,7 +3,6 @@ package handlers
 import (
 	"strconv"
 
-	"accesspath/internal/middleware"
 	"accesspath/internal/models"
 	"accesspath/internal/services"
 	"accesspath/pkg/apperr"
@@ -31,9 +30,8 @@ func NewContributionHandler(service services.ContributionService, questionSvc se
 // @Success      200  {object}  map[string]models.NextQuestionResponse
 // @Router       /places/{id}/next-question [get]
 func (h *ContributionHandler) NextQuestion(c *gin.Context) {
-	userID, ok := middleware.UserID(c)
+	userID, ok := RequireUserID(c, "contributions.next")
 	if !ok {
-		Respond(c, apperr.Unauthorized("contributions.next", "token requerido"))
 		return
 	}
 	placeID, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -61,9 +59,8 @@ func (h *ContributionHandler) NextQuestion(c *gin.Context) {
 // @Success      201  {object}  map[string]models.ContributionResult
 // @Router       /contributions [post]
 func (h *ContributionHandler) Create(c *gin.Context) {
-	userID, ok := middleware.UserID(c)
+	userID, ok := RequireUserID(c, "contributions.create")
 	if !ok {
-		Respond(c, apperr.Unauthorized("contributions.create", "token requerido"))
 		return
 	}
 	var req models.ContributionRequest
@@ -89,9 +86,8 @@ func (h *ContributionHandler) Create(c *gin.Context) {
 // @Success      200  {object}  map[string]models.ContributionResult
 // @Router       /contributions/{id} [delete]
 func (h *ContributionHandler) Delete(c *gin.Context) {
-	userID, ok := middleware.UserID(c)
+	userID, ok := RequireUserID(c, "contributions.delete")
 	if !ok {
-		Respond(c, apperr.Unauthorized("contributions.delete", "token requerido"))
 		return
 	}
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)

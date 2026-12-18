@@ -24,13 +24,16 @@ type UserProfileNeed struct {
 
 // ProfileResponse es GET /me/profile: necesidades + estado de consentimiento.
 type ProfileResponse struct {
-	Needs       []string   `json:"needs"`
-	ConsentAt   *time.Time `json:"consent_at,omitempty"`
-	HasConsent  bool       `json:"has_consent"`
+	Needs      []string   `json:"needs"`
+	ConsentAt  *time.Time `json:"consent_at,omitempty"`
+	HasConsent bool       `json:"has_consent"`
 }
 
 // ProfileRequest es PUT /me/profile: fija necesidades + consentimiento opt-in.
 type ProfileRequest struct {
-	Needs   []string `json:"needs"`
-	Consent bool     `json:"consent" binding:"required"`
+	Needs []string `json:"needs"`
+	// Consent se valida explicitamente en handler/servicio: debe ser true.
+	// No usamos binding:"required" porque en Go un bool false es el zero value
+	// y el error de binding resultante no explica que falta el consentimiento.
+	Consent bool `json:"consent"`
 }

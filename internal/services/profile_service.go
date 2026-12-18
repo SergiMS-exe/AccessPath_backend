@@ -6,6 +6,7 @@ import (
 
 	"accesspath/internal/models"
 	"accesspath/internal/repositories"
+	"accesspath/pkg/apperr"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -55,6 +56,10 @@ func (s *pgProfileService) Get(ctx context.Context, userID int64) (*models.Profi
 // Set fija las necesidades y marca el consentimiento explicito (opt-in). El
 // handler solo llega aqui si req.Consent == true.
 func (s *pgProfileService) Set(ctx context.Context, userID int64, req models.ProfileRequest) (*models.ProfileResponse, error) {
+	if !req.Consent {
+		return nil, apperr.BadRequest("profile.set", "profile.consent_required",
+			"se requiere consentimiento explicito")
+	}
 	for _, need := range req.Needs {
 		if !models.ValidNeedKeys[need] {
 			return nil, ErrInvalidNeedKey{Key: need}

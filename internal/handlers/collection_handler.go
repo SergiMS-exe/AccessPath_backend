@@ -2,11 +2,14 @@ package handlers
 
 import (
 	"strconv"
+	"strings"
 
 	"accesspath/internal/models"
 	"accesspath/internal/services"
 	"accesspath/pkg/apperr"
+	"accesspath/pkg/limits"
 	"accesspath/pkg/response"
+	"accesspath/pkg/validate"
 
 	"github.com/gin-gonic/gin"
 )
@@ -34,6 +37,9 @@ func (h *CollectionHandler) GetByUser(c *gin.Context) {
 	if !ok {
 		return
 	}
+	if _, ok := RequireUserIDMatch(c, "collections.list", id, "no autorizado"); !ok {
+		return
+	}
 
 	cols, err := h.service.GetByUser(c.Request.Context(), id)
 	if Respond(c, err) {
@@ -44,9 +50,24 @@ func (h *CollectionHandler) GetByUser(c *gin.Context) {
 }
 
 func (h *CollectionHandler) Create(c *gin.Context) {
+	userID, ok := RequireUserID(c, "collections.create")
+	if !ok {
+		return
+	}
 	var req models.CreateCollectionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		Respond(c, apperr.BadRequest("collections.create", "collections.invalid_body", err.Error()))
+		return
+	}
+	// El propietario siempre sale del token, nunca del body.
+	req.UserID = userID
+	req.Name = strings.TrimSpace(req.Name)
+	if err := validate.NonEmpty(req.Name, "name"); err != nil {
+		Respond(c, apperr.Validation("collections.create", "name", err.Error()))
+		return
+	}
+	if err := validate.MaxLen(req.Name, "name", limits.MaxCollectionName); err != nil {
+		Respond(c, apperr.Validation("collections.create", "name", err.Error()))
 		return
 	}
 
@@ -59,12 +80,16 @@ func (h *CollectionHandler) Create(c *gin.Context) {
 }
 
 func (h *CollectionHandler) Delete(c *gin.Context) {
+	userID, ok := RequireUserID(c, "collections.delete")
+	if !ok {
+		return
+	}
 	id, ok := parseID(c, "id", "collection")
 	if !ok {
 		return
 	}
 
-	if err := h.service.Delete(c.Request.Context(), id); Respond(c, err) {
+	if err := h.service.Delete(c.Request.Context(), id, userID); Respond(c, err) {
 		return
 	}
 
@@ -72,12 +97,16 @@ func (h *CollectionHandler) Delete(c *gin.Context) {
 }
 
 func (h *CollectionHandler) GetPlaces(c *gin.Context) {
+	userID, ok := RequireUserID(c, "collections.places")
+	if !ok {
+		return
+	}
 	id, ok := parseID(c, "id", "collection")
 	if !ok {
 		return
 	}
 
-	places, err := h.service.GetPlaces(c.Request.Context(), id)
+	places, err := h.service.GetPlaces(c.Request.Context(), id, userID)
 	if Respond(c, err) {
 		return
 	}
@@ -86,6 +115,10 @@ func (h *CollectionHandler) GetPlaces(c *gin.Context) {
 }
 
 func (h *CollectionHandler) AddPlace(c *gin.Context) {
+	userID, ok := RequireUserID(c, "collections.add_place")
+	if !ok {
+		return
+	}
 	collectionID, ok := parseID(c, "id", "collection")
 	if !ok {
 		return
@@ -95,7 +128,7 @@ func (h *CollectionHandler) AddPlace(c *gin.Context) {
 		return
 	}
 
-	if err := h.service.AddPlace(c.Request.Context(), collectionID, placeID); Respond(c, err) {
+	if err := h.service.AddPlace(c.Request.Context(), collectionID, placeID, userID); Respond(c, err) {
 		return
 	}
 
@@ -103,6 +136,10 @@ func (h *CollectionHandler) AddPlace(c *gin.Context) {
 }
 
 func (h *CollectionHandler) RemovePlace(c *gin.Context) {
+	userID, ok := RequireUserID(c, "collections.remove_place")
+	if !ok {
+		return
+	}
 	collectionID, ok := parseID(c, "id", "collection")
 	if !ok {
 		return
@@ -112,7 +149,7 @@ func (h *CollectionHandler) RemovePlace(c *gin.Context) {
 		return
 	}
 
-	if err := h.service.RemovePlace(c.Request.Context(), collectionID, placeID); Respond(c, err) {
+	if err := h.service.RemovePlace(c.Request.Context(), collectionID, placeID, userID); Respond(c, err) {
 		return
 	}
 

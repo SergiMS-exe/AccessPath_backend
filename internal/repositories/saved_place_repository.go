@@ -44,6 +44,7 @@ func (r *pgSavedPlaceRepository) List(ctx context.Context, userID int64) ([]mode
 		 JOIN place p ON p.id = sp.place_id
 		 WHERE sp.user_id = $1
 		   AND p.deleted_at IS NULL
+		   AND p.moderation_status = 'verified'
 		 ORDER BY sp.created_at DESC`,
 		userID)
 	if err != nil {
