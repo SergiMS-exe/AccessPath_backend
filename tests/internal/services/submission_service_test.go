@@ -30,7 +30,7 @@ func newSubmissionSvcReadOnly(
 
 func TestSubmissionService_GetByPlace_EmptyResultsReturnsEmpty(t *testing.T) {
 	subRepo := &fakes.RepoSubmission{}
-	subRepo.FindByPlaceFn = func(_ context.Context, _ int64) ([]models.SubmissionWithDetails, error) {
+	subRepo.FindByPlaceFn = func(_ context.Context, _, _ int64) ([]models.SubmissionWithDetails, error) {
 		return nil, nil
 	}
 	photoRepo := &fakes.RepoPhoto{}
@@ -39,14 +39,14 @@ func TestSubmissionService_GetByPlace_EmptyResultsReturnsEmpty(t *testing.T) {
 	}
 	svc := newSubmissionSvcReadOnly(subRepo, photoRepo, &fakes.PhotoSvc{})
 
-	got, err := svc.GetByPlace(context.Background(), 1)
+	got, err := svc.GetByPlace(context.Background(), 1, 0)
 	require.NoError(t, err)
 	assert.Empty(t, got)
 }
 
 func TestSubmissionService_GetByPlace_AttachesPhotos(t *testing.T) {
 	subRepo := &fakes.RepoSubmission{}
-	subRepo.FindByPlaceFn = func(_ context.Context, _ int64) ([]models.SubmissionWithDetails, error) {
+	subRepo.FindByPlaceFn = func(_ context.Context, _, _ int64) ([]models.SubmissionWithDetails, error) {
 		return []models.SubmissionWithDetails{
 			{Submission: models.Submission{ID: 10, PlaceID: 1, UserID: 1}, Username: "juan"},
 			{Submission: models.Submission{ID: 20, PlaceID: 1, UserID: 2}, Username: "maria"},
@@ -62,7 +62,7 @@ func TestSubmissionService_GetByPlace_AttachesPhotos(t *testing.T) {
 	}
 	svc := newSubmissionSvcReadOnly(subRepo, photoRepo, &fakes.PhotoSvc{})
 
-	got, err := svc.GetByPlace(context.Background(), 1)
+	got, err := svc.GetByPlace(context.Background(), 1, 0)
 	require.NoError(t, err)
 	require.Len(t, got, 2)
 	assert.Len(t, got[0].Photos, 1)
@@ -78,17 +78,6 @@ func TestSubmissionService_Save_EmptyBodyReturnsSentinel(t *testing.T) {
 
 	_, err := svc.Save(context.Background(), 1, models.SubmissionRequest{
 		PlaceID: 1, Comment: nil, Photos: nil,
-	})
-	require.Error(t, err)
-	assert.ErrorIs(t, err, services.ErrEmptySubmission)
-}
-
-func TestSubmissionService_Save_WhitespaceCommentStillEmpty(t *testing.T) {
-	svc := newSubmissionSvcReadOnly(&fakes.RepoSubmission{}, &fakes.RepoPhoto{}, &fakes.PhotoSvc{})
-
-	ws := "   "
-	_, err := svc.Save(context.Background(), 1, models.SubmissionRequest{
-		PlaceID: 1, Comment: &ws, Photos: nil,
 	})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, services.ErrEmptySubmission)

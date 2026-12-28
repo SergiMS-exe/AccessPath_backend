@@ -43,7 +43,7 @@ func TestSubmissionHandler_GetByPlace_InvalidIDReturns400(t *testing.T) {
 
 func TestSubmissionHandler_GetByPlace_HappyPathReturns200(t *testing.T) {
 	svc := &fakes.SvcSubmission{}
-	svc.GetByPlaceFn = func(_ context.Context, _ int64) ([]models.SubmissionWithDetails, error) {
+	svc.GetByPlaceFn = func(_ context.Context, _, _ int64) ([]models.SubmissionWithDetails, error) {
 		return []models.SubmissionWithDetails{}, nil
 	}
 	h := handlers.NewSubmissionHandler(svc)
@@ -92,7 +92,7 @@ func TestSubmissionHandler_Save_EmptyMapsTo400(t *testing.T) {
 	// (sentinel ErrEmptySubmission). Aqui verificamos que el handler lo
 	// mapea a 400 correctamente via serviceErrorMappings.
 	svc := &fakes.SvcSubmission{}
-	svc.SaveFn = func(_ context.Context, _ int64, _ models.SubmissionRequest) (*models.Submission, error) {
+	svc.SaveFn = func(_ context.Context, _ int64, _ models.SubmissionRequest) (*models.MySubmission, error) {
 		return nil, services.ErrEmptySubmission
 	}
 	h := handlers.NewSubmissionHandler(svc)
@@ -107,8 +107,8 @@ func TestSubmissionHandler_Save_EmptyMapsTo400(t *testing.T) {
 
 func TestSubmissionHandler_Save_HappyPathReturns200(t *testing.T) {
 	svc := &fakes.SvcSubmission{}
-	svc.SaveFn = func(_ context.Context, userID int64, req models.SubmissionRequest) (*models.Submission, error) {
-		return &models.Submission{ID: 1, UserID: userID, PlaceID: req.PlaceID}, nil
+	svc.SaveFn = func(_ context.Context, userID int64, req models.SubmissionRequest) (*models.MySubmission, error) {
+		return &models.MySubmission{Submission: models.Submission{ID: 1, UserID: userID, PlaceID: req.PlaceID}}, nil
 	}
 	h := handlers.NewSubmissionHandler(svc)
 	r := gin.New()

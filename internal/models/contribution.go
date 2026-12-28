@@ -16,6 +16,7 @@ type Contribution struct {
 	AnswerOptionID int64      `db:"answer_option_id" json:"answer_option_id"`
 	ExistsFlag     *bool      `db:"exists_flag" json:"exists,omitempty"`
 	Quality        *int       `db:"quality" json:"quality,omitempty"`
+	Outcome        string     `db:"outcome" json:"outcome"`
 	CreatedAt      time.Time  `db:"created_at" json:"created_at"`
 	UpdatedAt      time.Time  `db:"updated_at" json:"updated_at"`
 	DeletedAt      *time.Time `db:"deleted_at" json:"deleted_at,omitempty"`
@@ -38,7 +39,7 @@ type ContributionRequest struct {
 // ContributionResult devuelve el semaforo en vivo tras crear/borrar una contribucion:
 // el estado nuevo del criterio y de su dimension.
 type ContributionResult struct {
-	ContributionID *int64          `json:"contribution_id,omitempty"`
-	Criterion      CriterionScore  `json:"criterion"`
-	Dimension      DimensionScore  `json:"dimension"`
+	ContributionID *int64         `json:"contribution_id,omitempty"`
+	Criterion      CriterionScore `json:"criterion"`
+	Dimension      DimensionScore `json:"dimension"`
 }

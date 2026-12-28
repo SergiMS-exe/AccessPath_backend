@@ -56,15 +56,9 @@ var _ ContributionService = (*pgContributionService)(nil)
 // viva, publica el lugar si es la primera y recalcula el cache del (place,criterion),
 // todo en una sola transaccion. Devuelve el semaforo en vivo.
 func (s *pgContributionService) Create(ctx context.Context, userID int64, req models.ContributionRequest) (*models.ContributionResult, error) {
-	opt, err := s.catalogRepo.GetOptionByID(ctx, req.AnswerOptionID)
+	opt, err := resolveOption(ctx, s.catalogRepo, req.CriterionID, req.AnswerOptionID)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrOptionMismatch
-		}
-		return nil, fmt.Errorf("contribution: option: %w", err)
-	}
-	if opt.CriterionID != req.CriterionID {
-		return nil, ErrOptionMismatch
+		return nil, err
 	}
 
 	tx, err := s.db.Begin(ctx)
@@ -80,17 +74,9 @@ func (s *pgContributionService) Create(ctx context.Context, userID int64, req mo
 		return nil, fmt.Errorf("contribution: get-or-create submission: %w", err)
 	}
 
-	contribution, err := s.contribRepo.UpsertLiveTx(ctx, tx, submission.ID, userID, req.PlaceID, req.CriterionID, req.AnswerOptionID, opt.ExistsValue, opt.QualityValue)
+	contribution, err := applyAnswerTx(ctx, tx, s.contribRepo, s.placeRepo, submission.ID, userID, req.PlaceID, req.CriterionID, opt)
 	if err != nil {
-		return nil, fmt.Errorf("contribution: upsert: %w", err)
-	}
-
-	if err := s.placeRepo.MarkPublishedTx(ctx, tx, req.PlaceID); err != nil {
-		return nil, fmt.Errorf("contribution: publish place: %w", err)
-	}
-
-	if err := s.contribRepo.RecalculateCacheTx(ctx, tx, req.PlaceID, req.CriterionID); err != nil {
-		return nil, fmt.Errorf("contribution: recalc cache: %w", err)
+		return nil, err
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -156,4 +142,42 @@ func (s *pgContributionService) liveResult(ctx context.Context, placeID, criteri
 		}
 	}
 	return nil, fmt.Errorf("contribution: criterion %d not found in catalog", criterionID)
+}
+
+// resolveOption valida que la opcion exista y pertenezca al criterio.
+func resolveOption(ctx context.Context, catalogRepo repositories.CatalogRepository, criterionID, optionID int64) (*models.AnswerOption, error) {
+	opt, err := catalogRepo.GetOptionByID(ctx, optionID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrOptionMismatch
+		}
+		return nil, fmt.Errorf("contribution: option: %w", err)
+	}
+	if opt.CriterionID != criterionID {
+		return nil, ErrOptionMismatch
+	}
+	return opt, nil
+}
+
+// applyAnswerTx es la logica de una respuesta, compartida por POST
+// /contributions y PUT /submissions: upsert de la contribucion viva (copiando
+// exists, calidad y resultado de la opcion), publicar el lugar, vincular las
+// fotos que esperaban esta respuesta y recalcular la cache del criterio.
+func applyAnswerTx(ctx context.Context, tx pgx.Tx, contribRepo repositories.ContributionRepository,
+	placeRepo repositories.PlaceRepository, submissionID, userID, placeID, criterionID int64,
+	opt *models.AnswerOption) (*models.Contribution, error) {
+	contribution, err := contribRepo.UpsertLiveTx(ctx, tx, submissionID, userID, placeID, criterionID, opt.ID, opt.ExistsValue, opt.QualityValue, opt.Outcome)
+	if err != nil {
+		return nil, fmt.Errorf("contribution: upsert: %w", err)
+	}
+	if err := placeRepo.MarkPublishedTx(ctx, tx, placeID); err != nil {
+		return nil, fmt.Errorf("contribution: publish place: %w", err)
+	}
+	if err := contribRepo.LinkPhotosTx(ctx, tx, submissionID); err != nil {
+		return nil, fmt.Errorf("contribution: link photos: %w", err)
+	}
+	if err := contribRepo.RecalculateCacheTx(ctx, tx, placeID, criterionID); err != nil {
+		return nil, fmt.Errorf("contribution: recalc cache: %w", err)
+	}
+	return contribution, nil
 }

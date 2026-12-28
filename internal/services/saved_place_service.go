@@ -79,6 +79,7 @@ func (s *pgSavedPlaceService) List(ctx context.Context, userID int64) ([]models.
 
 	items := make([]models.PlaceMapItem, 0, len(places))
 	for _, p := range places {
+		p.Redact()
 		dims := s.accSvc.BuildDimensions(rowsByPlace[p.ID])
 		// La lista no necesita el desglose criterio a criterio.
 		for i := range dims {

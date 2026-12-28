@@ -12,7 +12,9 @@ import (
 type SubmissionRepository interface {
 	GetOrCreateLiveTx(ctx context.Context, tx pgx.Tx, userID, placeID int64) (*models.Submission, error)
 	SetCommentTx(ctx context.Context, tx pgx.Tx, submissionID int64, comment *string) error
-	FindByPlace(ctx context.Context, placeID int64) ([]models.SubmissionWithDetails, error)
+	FindByPlace(ctx context.Context, placeID, viewerID int64) ([]models.SubmissionWithDetails, error)
+	// FindLiveByUserPlace devuelve la valoracion viva del usuario (pgx.ErrNoRows si no hay).
+	FindLiveByUserPlace(ctx context.Context, userID, placeID int64) (*models.Submission, error)
 }
 
 type pgSubmissionRepository struct {
@@ -59,21 +61,39 @@ func (r *pgSubmissionRepository) SetCommentTx(ctx context.Context, tx pgx.Tx, su
 // FindByPlace devuelve las valoraciones vivas de un lugar que aportan algo que
 // contar (comentario no vacio o al menos una foto), con su autor. Las fotos se
 // adjuntan por separado via PhotoRepository.
-func (r *pgSubmissionRepository) FindByPlace(ctx context.Context, placeID int64) ([]models.SubmissionWithDetails, error) {
+func (r *pgSubmissionRepository) FindByPlace(ctx context.Context, placeID, viewerID int64) ([]models.SubmissionWithDetails, error) {
 	rows, err := r.db.Query(ctx,
 		`SELECT s.id, s.code, s.user_id, s.place_id, s.comment, s.created_at, s.updated_at, s.deleted_at,
 		        u.username
 		 FROM submission s
 		 JOIN "user" u ON s.user_id = u.id
 		 WHERE s.place_id = $1 AND s.deleted_at IS NULL
+		   AND s.hidden_at IS NULL
+		   AND EXISTS (SELECT 1 FROM place pl WHERE pl.id = s.place_id AND pl.deleted_at IS NULL
+		               AND (pl.moderation_status = 'verified' OR pl.created_by = $2))
+		   AND NOT EXISTS (SELECT 1 FROM user_block b WHERE b.blocker_id = $2 AND b.blocked_id = s.user_id)
 		   AND (
 		       (s.comment IS NOT NULL AND btrim(s.comment) <> '')
-		       OR EXISTS (SELECT 1 FROM photo p WHERE p.submission_id = s.id AND p.deleted_at IS NULL)
+		       OR EXISTS (SELECT 1 FROM photo p WHERE p.submission_id = s.id AND p.deleted_at IS NULL AND p.hidden_at IS NULL)
 		   )
-		 ORDER BY s.created_at DESC`, placeID)
+		 ORDER BY s.created_at DESC`, placeID, viewerID)
 	if err != nil {
 		return nil, err
 	}
 	// Lax: SubmissionWithDetails tiene un campo Photos sin columna (db:"-").
 	return pgx.CollectRows(rows, pgx.RowToStructByNameLax[models.SubmissionWithDetails])
+}
+
+func (r *pgSubmissionRepository) FindLiveByUserPlace(ctx context.Context, userID, placeID int64) (*models.Submission, error) {
+	rows, err := r.db.Query(ctx,
+		`SELECT `+submissionColumns+` FROM submission
+		 WHERE user_id = $1 AND place_id = $2 AND deleted_at IS NULL`, userID, placeID)
+	if err != nil {
+		return nil, err
+	}
+	sub, err := pgx.CollectOneRow(rows, pgx.RowToStructByName[models.Submission])
+	if err != nil {
+		return nil, err
+	}
+	return &sub, nil
 }

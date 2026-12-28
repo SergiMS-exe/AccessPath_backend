@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"accesspath/internal/models"
+	"accesspath/internal/repositories"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -19,6 +20,34 @@ type RepoUser struct {
 	FindByEmailFn func(ctx context.Context, email string) (*models.UserWithPassword, error)
 	CreateFn      func(ctx context.Context, req models.CreateUserRequest, hashedPassword string) (*models.User, error)
 	DeleteFn      func(ctx context.Context, id int64) error
+
+	UpdatePasswordHashFn func(ctx context.Context, id int64, hash string) error
+	MarkEmailVerifiedFn  func(ctx context.Context, id int64) error
+
+	RecordSignupConsentFn func(ctx context.Context, id int64, v string) error
+	SignupConsents        []string
+}
+
+func (f *RepoUser) RecordSignupConsent(ctx context.Context, id int64, v string) error {
+	f.SignupConsents = append(f.SignupConsents, v)
+	if f.RecordSignupConsentFn != nil {
+		return f.RecordSignupConsentFn(ctx, id, v)
+	}
+	return nil
+}
+
+func (f *RepoUser) UpdatePasswordHash(ctx context.Context, id int64, hash string) error {
+	if f.UpdatePasswordHashFn != nil {
+		return f.UpdatePasswordHashFn(ctx, id, hash)
+	}
+	return errors.New("RepoUser.UpdatePasswordHash not stubbed")
+}
+
+func (f *RepoUser) MarkEmailVerified(ctx context.Context, id int64) error {
+	if f.MarkEmailVerifiedFn != nil {
+		return f.MarkEmailVerifiedFn(ctx, id)
+	}
+	return errors.New("RepoUser.MarkEmailVerified not stubbed")
 }
 
 func (f *RepoUser) FindByID(ctx context.Context, id int64) (*models.User, error) {
@@ -65,7 +94,7 @@ type RepoPlace struct {
 	FindNearbyFn           func(ctx context.Context, f models.NearbyFilter) ([]models.PlaceWithDistance, error)
 	CreateFn               func(ctx context.Context, req models.CreatePlaceRequest) (*models.Place, error)
 	FindBySourceExternalFn func(ctx context.Context, source, externalID string) (*models.Place, error)
-	SearchVerifiedFn       func(ctx context.Context, query string, limit int) ([]models.Place, error)
+	SearchVerifiedFn       func(ctx context.Context, query string, limit int, criteria *models.CriteriaFilter) ([]models.Place, error)
 	FindSimilarFn          func(ctx context.Context, lat, lng, radiusMeters float64, name string) (*models.Place, error)
 	MarkPublishedTxFn      func(ctx context.Context, tx pgx.Tx, placeID int64) error
 	UpdateFn               func(ctx context.Context, id int64, req models.UpdatePlaceRequest) (*models.Place, error)
@@ -124,9 +153,9 @@ func (f *RepoPlace) FindBySourceExternalID(ctx context.Context, source, external
 	return nil, errors.New("RepoPlace.FindBySourceExternalID not stubbed")
 }
 
-func (f *RepoPlace) SearchVerified(ctx context.Context, query string, limit int) ([]models.Place, error) {
+func (f *RepoPlace) SearchVerified(ctx context.Context, query string, limit int, criteria *models.CriteriaFilter) ([]models.Place, error) {
 	if f.SearchVerifiedFn != nil {
-		return f.SearchVerifiedFn(ctx, query, limit)
+		return f.SearchVerifiedFn(ctx, query, limit, criteria)
 	}
 	return nil, errors.New("RepoPlace.SearchVerified not stubbed")
 }
@@ -184,7 +213,11 @@ func (f *RepoPlace) GetAggRowsByPlaceIDs(ctx context.Context, placeIDs []int64) 
 type RepoSubmission struct {
 	GetOrCreateLiveTxFn func(ctx context.Context, tx pgx.Tx, userID, placeID int64) (*models.Submission, error)
 	SetCommentTxFn      func(ctx context.Context, tx pgx.Tx, submissionID int64, comment *string) error
-	FindByPlaceFn       func(ctx context.Context, placeID int64) ([]models.SubmissionWithDetails, error)
+	FindByPlaceFn       func(ctx context.Context, placeID, viewerID int64) ([]models.SubmissionWithDetails, error)
+}
+
+func (f *RepoSubmission) FindLiveByUserPlace(context.Context, int64, int64) (*models.Submission, error) {
+	return nil, pgx.ErrNoRows
 }
 
 func (f *RepoSubmission) GetOrCreateLiveTx(ctx context.Context, tx pgx.Tx, userID, placeID int64) (*models.Submission, error) {
@@ -201,22 +234,24 @@ func (f *RepoSubmission) SetCommentTx(ctx context.Context, tx pgx.Tx, submission
 	return errors.New("RepoSubmission.SetCommentTx not stubbed")
 }
 
-func (f *RepoSubmission) FindByPlace(ctx context.Context, placeID int64) ([]models.SubmissionWithDetails, error) {
+func (f *RepoSubmission) FindByPlace(ctx context.Context, placeID, viewerID int64) ([]models.SubmissionWithDetails, error) {
 	if f.FindByPlaceFn != nil {
-		return f.FindByPlaceFn(ctx, placeID)
+		return f.FindByPlaceFn(ctx, placeID, viewerID)
 	}
 	return nil, errors.New("RepoSubmission.FindByPlace not stubbed")
 }
 
 // RepoPhoto es un stub de repositories.PhotoRepository.
 type RepoPhoto struct {
-	SaveTxFn              func(ctx context.Context, tx pgx.Tx, submissionID int64, contributionID *int64, url string, objectKey, suggestedSlot *string) (*models.Photo, error)
+	SaveTxFn              func(ctx context.Context, tx pgx.Tx, in repositories.SavePhotoInput) (*models.Photo, error)
 	FindBySubmissionIDsFn func(ctx context.Context, submissionIDs []int64) ([]models.Photo, error)
+	CountLiveTxFn         func(ctx context.Context, tx pgx.Tx, submissionID int64) (int, error)
+	ContributionBelongsFn func(ctx context.Context, tx pgx.Tx, contributionID, userID, placeID int64) (bool, error)
 }
 
-func (f *RepoPhoto) SaveTx(ctx context.Context, tx pgx.Tx, submissionID int64, contributionID *int64, url string, objectKey, suggestedSlot *string) (*models.Photo, error) {
+func (f *RepoPhoto) SaveTx(ctx context.Context, tx pgx.Tx, in repositories.SavePhotoInput) (*models.Photo, error) {
 	if f.SaveTxFn != nil {
-		return f.SaveTxFn(ctx, tx, submissionID, contributionID, url, objectKey, suggestedSlot)
+		return f.SaveTxFn(ctx, tx, in)
 	}
 	return nil, errors.New("RepoPhoto.SaveTx not stubbed")
 }
@@ -227,6 +262,34 @@ func (f *RepoPhoto) FindBySubmissionIDs(ctx context.Context, submissionIDs []int
 	}
 	return nil, errors.New("RepoPhoto.FindBySubmissionIDs not stubbed")
 }
+
+func (f *RepoPhoto) CountLiveTx(ctx context.Context, tx pgx.Tx, submissionID int64) (int, error) {
+	if f.CountLiveTxFn != nil {
+		return f.CountLiveTxFn(ctx, tx, submissionID)
+	}
+	return 0, nil
+}
+
+func (f *RepoPhoto) ContributionBelongsTx(ctx context.Context, tx pgx.Tx, contributionID, userID, placeID int64) (bool, error) {
+	if f.ContributionBelongsFn != nil {
+		return f.ContributionBelongsFn(ctx, tx, contributionID, userID, placeID)
+	}
+	return true, nil
+}
+
+func (f *RepoPhoto) FindLiveByClientIDsTx(context.Context, pgx.Tx, int64, []string) (map[string]bool, error) {
+	return map[string]bool{}, nil
+}
+
+func (f *RepoPhoto) FindLiveByIDTx(context.Context, pgx.Tx, int64) (*models.Photo, error) {
+	return nil, pgx.ErrNoRows
+}
+
+func (f *RepoPhoto) UpdateMetaTx(context.Context, pgx.Tx, int64, *string, *string, bool, bool) error {
+	return nil
+}
+
+func (f *RepoPhoto) SoftDeleteTx(context.Context, pgx.Tx, int64) error { return nil }
 
 // RepoCollection es un stub de repositories.CollectionRepository.
 type RepoCollection struct {
@@ -362,16 +425,16 @@ func (f *RepoCatalog) GetCriterionByID(ctx context.Context, id int64) (*models.C
 
 // RepoContribution es un stub de repositories.ContributionRepository.
 type RepoContribution struct {
-	UpsertLiveTxFn       func(ctx context.Context, tx pgx.Tx, submissionID, userID, placeID, criterionID, answerOptionID int64, existsFlag *bool, quality *int) (*models.Contribution, error)
+	UpsertLiveTxFn       func(ctx context.Context, tx pgx.Tx, submissionID, userID, placeID, criterionID, answerOptionID int64, existsFlag *bool, quality *int, outcome string) (*models.Contribution, error)
 	FindByIDFn           func(ctx context.Context, id int64) (*models.Contribution, error)
 	SoftDeleteTxFn       func(ctx context.Context, tx pgx.Tx, id int64) error
 	AnsweredByPlaceFn    func(ctx context.Context, userID, placeID int64) ([]models.AnsweredContribution, error)
 	RecalculateCacheTxFn func(ctx context.Context, tx pgx.Tx, placeID, criterionID int64) error
 }
 
-func (f *RepoContribution) UpsertLiveTx(ctx context.Context, tx pgx.Tx, submissionID, userID, placeID, criterionID, answerOptionID int64, existsFlag *bool, quality *int) (*models.Contribution, error) {
+func (f *RepoContribution) UpsertLiveTx(ctx context.Context, tx pgx.Tx, submissionID, userID, placeID, criterionID, answerOptionID int64, existsFlag *bool, quality *int, outcome string) (*models.Contribution, error) {
 	if f.UpsertLiveTxFn != nil {
-		return f.UpsertLiveTxFn(ctx, tx, submissionID, userID, placeID, criterionID, answerOptionID, existsFlag, quality)
+		return f.UpsertLiveTxFn(ctx, tx, submissionID, userID, placeID, criterionID, answerOptionID, existsFlag, quality, outcome)
 	}
 	return nil, errors.New("RepoContribution.UpsertLiveTx not stubbed")
 }
@@ -409,7 +472,7 @@ type RepoProfile struct {
 	GetNeedsFn       func(ctx context.Context, userID int64) ([]string, error)
 	GetConsentFn     func(ctx context.Context, userID int64) (*time.Time, error)
 	ReplaceNeedsTxFn func(ctx context.Context, tx pgx.Tx, userID int64, needs []string) error
-	SetConsentTxFn   func(ctx context.Context, tx pgx.Tx, userID int64) error
+	SetConsentTxFn   func(ctx context.Context, tx pgx.Tx, userID int64, version string) error
 	ClearConsentTxFn func(ctx context.Context, tx pgx.Tx, userID int64) error
 }
 
@@ -434,9 +497,9 @@ func (f *RepoProfile) ReplaceNeedsTx(ctx context.Context, tx pgx.Tx, userID int6
 	return errors.New("RepoProfile.ReplaceNeedsTx not stubbed")
 }
 
-func (f *RepoProfile) SetConsentTx(ctx context.Context, tx pgx.Tx, userID int64) error {
+func (f *RepoProfile) SetConsentTx(ctx context.Context, tx pgx.Tx, userID int64, version string) error {
 	if f.SetConsentTxFn != nil {
-		return f.SetConsentTxFn(ctx, tx, userID)
+		return f.SetConsentTxFn(ctx, tx, userID, version)
 	}
 	return errors.New("RepoProfile.SetConsentTx not stubbed")
 }
@@ -446,4 +509,14 @@ func (f *RepoProfile) ClearConsentTx(ctx context.Context, tx pgx.Tx, userID int6
 		return f.ClearConsentTxFn(ctx, tx, userID)
 	}
 	return errors.New("RepoProfile.ClearConsentTx not stubbed")
+}
+
+func (f *RepoContribution) LinkPhotosTx(context.Context, pgx.Tx, int64) error { return nil }
+
+func (f *RepoContribution) RecalculateSubmissionCachesTx(context.Context, pgx.Tx, int64, int64) error {
+	return nil
+}
+
+func (f *RepoContribution) MyAnswers(context.Context, int64) ([]models.MyAnswer, error) {
+	return nil, nil
 }

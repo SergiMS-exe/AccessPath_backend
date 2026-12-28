@@ -126,5 +126,8 @@ func (s *pgCollectionService) GetPlaces(ctx context.Context, collectionID, userI
 	if err != nil {
 		return nil, apperr.Wrap("collections.places", err)
 	}
+	for i := range places {
+		places[i].Redact()
+	}
 	return places, nil
 }

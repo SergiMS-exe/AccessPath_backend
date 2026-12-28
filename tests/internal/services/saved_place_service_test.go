@@ -74,10 +74,10 @@ func TestSavedPlaceService_List_BuildsDimensionsAndOverallState(t *testing.T) {
 		return []models.CriterionAggRow{
 			{PlaceID: 1, DimensionID: 10, DimensionKey: "mov", DimensionName: "Mov",
 				CriterionID: 100, CriterionKey: "ramp", Prompt: "rampa?", IsBlocking: true,
-				NYes: 5, NNo: 0, QualityP50: floatPtr(4.5)},
+				NYes: 5, NNo: 0, QualityP50: floatPtr(4.5), NFavorable: 5},
 			{PlaceID: 2, DimensionID: 10, DimensionKey: "mov", DimensionName: "Mov",
 				CriterionID: 100, CriterionKey: "ramp", Prompt: "rampa?", IsBlocking: true,
-				NYes: 0, NNo: 5},
+				NYes: 0, NNo: 5, NDesfavorable: 5},
 		}, nil
 	}
 	svc := newSavedPlaceService(d)

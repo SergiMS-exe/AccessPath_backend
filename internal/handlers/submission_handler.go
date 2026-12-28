@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"accesspath/internal/middleware"
 	"accesspath/internal/models"
 	"accesspath/internal/services"
 	"accesspath/pkg/apperr"
@@ -37,7 +38,8 @@ func (h *SubmissionHandler) GetByPlace(c *gin.Context) {
 			"Invalid place ID"))
 		return
 	}
-	submissions, err := h.service.GetByPlace(c.Request.Context(), placeID)
+	viewerID, _ := middleware.UserID(c)
+	submissions, err := h.service.GetByPlace(c.Request.Context(), placeID, viewerID)
 	if Respond(c, err) {
 		return
 	}

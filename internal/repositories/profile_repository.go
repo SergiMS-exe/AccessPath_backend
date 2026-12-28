@@ -14,7 +14,7 @@ type ProfileRepository interface {
 	GetNeeds(ctx context.Context, userID int64) ([]string, error)
 	GetConsent(ctx context.Context, userID int64) (*time.Time, error)
 	ReplaceNeedsTx(ctx context.Context, tx pgx.Tx, userID int64, needs []string) error
-	SetConsentTx(ctx context.Context, tx pgx.Tx, userID int64) error
+	SetConsentTx(ctx context.Context, tx pgx.Tx, userID int64, version string) error
 	ClearConsentTx(ctx context.Context, tx pgx.Tx, userID int64) error
 }
 
@@ -67,15 +67,21 @@ func (r *pgProfileRepository) ReplaceNeedsTx(ctx context.Context, tx pgx.Tx, use
 }
 
 // SetConsentTx marca el consentimiento explicito (ahora).
-func (r *pgProfileRepository) SetConsentTx(ctx context.Context, tx pgx.Tx, userID int64) error {
+func (r *pgProfileRepository) SetConsentTx(ctx context.Context, tx pgx.Tx, userID int64, version string) error {
 	_, err := tx.Exec(ctx,
-		`UPDATE "user" SET accessibility_profile_consent_at = NOW(), updated_at = NOW() WHERE id = $1`, userID)
+		`UPDATE "user" SET accessibility_profile_consent_at = NOW(),
+		        accessibility_profile_consent_version = NULLIF($2, ''), updated_at = NOW() WHERE id = $1`, userID, version)
 	return err
 }
 
 // ClearConsentTx retira el consentimiento (al borrar el perfil).
 func (r *pgProfileRepository) ClearConsentTx(ctx context.Context, tx pgx.Tx, userID int64) error {
+	// Retirar el consentimiento borra tambien las prioridades personales.
+	if _, err := tx.Exec(ctx, `DELETE FROM user_need_priority WHERE user_id = $1`, userID); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx,
-		`UPDATE "user" SET accessibility_profile_consent_at = NULL, updated_at = NOW() WHERE id = $1`, userID)
+		`UPDATE "user" SET accessibility_profile_consent_at = NULL,
+		        accessibility_profile_consent_version = NULL, updated_at = NOW() WHERE id = $1`, userID)
 	return err
 }

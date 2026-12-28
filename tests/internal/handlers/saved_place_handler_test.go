@@ -62,7 +62,7 @@ func TestSavedPlaceHandler_List_HappyPathReturns200(t *testing.T) {
 	w := do(r, http.MethodGet, "/me/saved-places", "")
 
 	require.Equal(t, http.StatusOK, w.Code)
-	assert.JSONEq(t, `{"data":[{"id":1,"code":"","name":"Reactiva Lugones","latitude":0,"longitude":0,"source":"","published":false,"moderation_status":"","created_by":0,"created_at":"0001-01-01T00:00:00Z","updated_at":"0001-01-01T00:00:00Z","dimensions":[],"overall_state":"green"}]}`, w.Body.String())
+	assert.JSONEq(t, `{"data":[{"id":1,"code":"","name":"Reactiva Lugones","latitude":0,"longitude":0,"source":"","category":"","published":false,"moderation_status":"","created_by":0,"created_at":"0001-01-01T00:00:00Z","updated_at":"0001-01-01T00:00:00Z","dimensions":[],"overall_state":"green"}]}`, w.Body.String())
 }
 
 func TestSavedPlaceHandler_List_ServiceErrorMapsToInternal(t *testing.T) {

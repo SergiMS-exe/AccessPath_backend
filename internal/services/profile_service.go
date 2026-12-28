@@ -75,7 +75,7 @@ func (s *pgProfileService) Set(ctx context.Context, userID int64, req models.Pro
 	if err := s.profileRepo.ReplaceNeedsTx(ctx, tx, userID, req.Needs); err != nil {
 		return nil, fmt.Errorf("profile: replace needs: %w", err)
 	}
-	if err := s.profileRepo.SetConsentTx(ctx, tx, userID); err != nil {
+	if err := s.profileRepo.SetConsentTx(ctx, tx, userID, req.ConsentVersion); err != nil {
 		return nil, fmt.Errorf("profile: set consent: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {

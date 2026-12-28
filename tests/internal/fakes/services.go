@@ -60,11 +60,12 @@ type SvcPlace struct {
 	GetAllFn            func(ctx context.Context, filters models.PlaceFilters) (*models.PlaceListResult, error)
 	GetByBoundsFn       func(ctx context.Context, filters models.BoundsFilter) ([]models.PlaceMapItem, error)
 	GetNearbyFn         func(ctx context.Context, filters models.NearbyFilter) ([]models.PlaceWithDistance, error)
-	GetByIDFn           func(ctx context.Context, id int64) (*models.PlaceDetail, error)
+	GetByIDFn           func(ctx context.Context, id, viewerID int64) (*models.PlaceDetail, error)
 	CreateFn            func(ctx context.Context, req models.CreatePlaceRequest) (*models.Place, error)
 	UpdateFn            func(ctx context.Context, id, userID int64, req models.UpdatePlaceRequest) (*models.Place, error)
 	DeleteFn            func(ctx context.Context, id, userID int64) error
 	SearchFn            func(ctx context.Context, opts models.SearchOptions) ([]models.PlaceSearchItem, error)
+	SuggestFiltersFn    func(ctx context.Context, criteria *models.CriteriaFilter) ([]models.FilterSuggestion, error)
 	ImportFromCatalogFn func(ctx context.Context, source, externalID string, placeID, userID int64) (*models.Place, error)
 	ResolveLinkFn       func(ctx context.Context, rawURL string) (*models.ResolvedLink, error)
 	CreateCommunityFn   func(ctx context.Context, req models.CreateCommunityPlaceRequest, userID int64) (*models.Place, bool, error)
@@ -91,9 +92,9 @@ func (f *SvcPlace) GetNearby(ctx context.Context, filters models.NearbyFilter) (
 	return nil, errors.New("SvcPlace.GetNearby not stubbed")
 }
 
-func (f *SvcPlace) GetByID(ctx context.Context, id int64) (*models.PlaceDetail, error) {
+func (f *SvcPlace) GetByID(ctx context.Context, id, viewerID int64) (*models.PlaceDetail, error) {
 	if f.GetByIDFn != nil {
-		return f.GetByIDFn(ctx, id)
+		return f.GetByIDFn(ctx, id, viewerID)
 	}
 	return nil, errors.New("SvcPlace.GetByID not stubbed")
 }
@@ -126,6 +127,13 @@ func (f *SvcPlace) Search(ctx context.Context, opts models.SearchOptions) ([]mod
 	return nil, errors.New("SvcPlace.Search not stubbed")
 }
 
+func (f *SvcPlace) SuggestFilters(ctx context.Context, criteria *models.CriteriaFilter) ([]models.FilterSuggestion, error) {
+	if f.SuggestFiltersFn != nil {
+		return f.SuggestFiltersFn(ctx, criteria)
+	}
+	return nil, errors.New("SvcPlace.SuggestFilters not stubbed")
+}
+
 func (f *SvcPlace) ImportFromCatalog(ctx context.Context, source, externalID string, placeID, userID int64) (*models.Place, error) {
 	if f.ImportFromCatalogFn != nil {
 		return f.ImportFromCatalogFn(ctx, source, externalID, placeID, userID)
@@ -149,20 +157,28 @@ func (f *SvcPlace) CreateCommunity(ctx context.Context, req models.CreateCommuni
 
 // SvcSubmission es un stub de services.SubmissionService.
 type SvcSubmission struct {
-	SaveFn       func(ctx context.Context, userID int64, req models.SubmissionRequest) (*models.Submission, error)
-	GetByPlaceFn func(ctx context.Context, placeID int64) ([]models.SubmissionWithDetails, error)
+	SaveFn       func(ctx context.Context, userID int64, req models.SubmissionRequest) (*models.MySubmission, error)
+	GetByPlaceFn func(ctx context.Context, placeID, viewerID int64) ([]models.SubmissionWithDetails, error)
+	GetMineFn    func(ctx context.Context, userID, placeID int64) (*models.MySubmission, error)
 }
 
-func (f *SvcSubmission) Save(ctx context.Context, userID int64, req models.SubmissionRequest) (*models.Submission, error) {
+func (f *SvcSubmission) GetMine(ctx context.Context, userID, placeID int64) (*models.MySubmission, error) {
+	if f.GetMineFn != nil {
+		return f.GetMineFn(ctx, userID, placeID)
+	}
+	return nil, nil
+}
+
+func (f *SvcSubmission) Save(ctx context.Context, userID int64, req models.SubmissionRequest) (*models.MySubmission, error) {
 	if f.SaveFn != nil {
 		return f.SaveFn(ctx, userID, req)
 	}
 	return nil, errors.New("SvcSubmission.Save not stubbed")
 }
 
-func (f *SvcSubmission) GetByPlace(ctx context.Context, placeID int64) ([]models.SubmissionWithDetails, error) {
+func (f *SvcSubmission) GetByPlace(ctx context.Context, placeID, viewerID int64) ([]models.SubmissionWithDetails, error) {
 	if f.GetByPlaceFn != nil {
-		return f.GetByPlaceFn(ctx, placeID)
+		return f.GetByPlaceFn(ctx, placeID, viewerID)
 	}
 	return nil, errors.New("SvcSubmission.GetByPlace not stubbed")
 }
@@ -325,4 +341,109 @@ func (f *SvcQuestion) Next(ctx context.Context, userID, placeID int64) (*models.
 		return f.NextFn(ctx, userID, placeID)
 	}
 	return nil, errors.New("SvcQuestion.Next not stubbed")
+}
+
+// SvcAuth es un stub de services.AuthService.
+type SvcAuth struct {
+	LoginFn          func(ctx context.Context, req models.LoginRequest, ip string) (*models.LoginResponse, error)
+	LegacyRegisterFn func(ctx context.Context, req models.CreateUserRequest) (*models.LoginResponse, error)
+	SignupFn         func(ctx context.Context, req models.SignupRequest) error
+	RefreshFn        func(ctx context.Context, raw string) (*models.TokenPair, error)
+	LogoutFn         func(ctx context.Context, raw string) error
+	LogoutAllFn      func(ctx context.Context, userID int64) error
+	ChangePasswordFn func(ctx context.Context, userID int64, req models.ChangePasswordRequest) (*models.TokenPair, error)
+	ForgotFn         func(ctx context.Context, email string) error
+	ResetFn          func(ctx context.Context, tok, pw string) error
+	VerifyFn         func(ctx context.Context, tok string) error
+	ResendFn         func(ctx context.Context, userID int64) error
+	SessionActiveFn  func(ctx context.Context, sid string) (bool, error)
+}
+
+var errAuthNotStubbed = errors.New("SvcAuth: not stubbed")
+
+func (f *SvcAuth) Login(ctx context.Context, r models.LoginRequest, ip string) (*models.LoginResponse, error) {
+	if f.LoginFn != nil {
+		return f.LoginFn(ctx, r, ip)
+	}
+	return nil, errAuthNotStubbed
+}
+func (f *SvcAuth) LegacyRegister(ctx context.Context, r models.CreateUserRequest) (*models.LoginResponse, error) {
+	if f.LegacyRegisterFn != nil {
+		return f.LegacyRegisterFn(ctx, r)
+	}
+	return nil, errAuthNotStubbed
+}
+func (f *SvcAuth) Signup(ctx context.Context, r models.SignupRequest) error {
+	if f.SignupFn != nil {
+		return f.SignupFn(ctx, r)
+	}
+	return errAuthNotStubbed
+}
+func (f *SvcAuth) Refresh(ctx context.Context, raw string) (*models.TokenPair, error) {
+	if f.RefreshFn != nil {
+		return f.RefreshFn(ctx, raw)
+	}
+	return nil, errAuthNotStubbed
+}
+func (f *SvcAuth) Logout(ctx context.Context, raw string) error {
+	if f.LogoutFn != nil {
+		return f.LogoutFn(ctx, raw)
+	}
+	return errAuthNotStubbed
+}
+func (f *SvcAuth) LogoutAll(ctx context.Context, id int64) error {
+	if f.LogoutAllFn != nil {
+		return f.LogoutAllFn(ctx, id)
+	}
+	return errAuthNotStubbed
+}
+func (f *SvcAuth) ChangePassword(ctx context.Context, id int64, r models.ChangePasswordRequest) (*models.TokenPair, error) {
+	if f.ChangePasswordFn != nil {
+		return f.ChangePasswordFn(ctx, id, r)
+	}
+	return nil, errAuthNotStubbed
+}
+func (f *SvcAuth) ForgotPassword(ctx context.Context, email string) error {
+	if f.ForgotFn != nil {
+		return f.ForgotFn(ctx, email)
+	}
+	return errAuthNotStubbed
+}
+func (f *SvcAuth) ResetPassword(ctx context.Context, tok, pw string) error {
+	if f.ResetFn != nil {
+		return f.ResetFn(ctx, tok, pw)
+	}
+	return errAuthNotStubbed
+}
+func (f *SvcAuth) VerifyEmail(ctx context.Context, tok string) error {
+	if f.VerifyFn != nil {
+		return f.VerifyFn(ctx, tok)
+	}
+	return errAuthNotStubbed
+}
+func (f *SvcAuth) ResendVerification(ctx context.Context, id int64) error {
+	if f.ResendFn != nil {
+		return f.ResendFn(ctx, id)
+	}
+	return errAuthNotStubbed
+}
+func (f *SvcAuth) SessionActive(ctx context.Context, sid string) (bool, error) {
+	if f.SessionActiveFn != nil {
+		return f.SessionActiveFn(ctx, sid)
+	}
+	return false, errAuthNotStubbed
+}
+
+// Metodos nuevos de SvcUser.
+func (f *SvcUser) CreateAccount(context.Context, models.SignupRequest) (*models.User, bool, error) {
+	return nil, false, errors.New("SvcUser.CreateAccount not stubbed")
+}
+func (f *SvcUser) ChangePassword(context.Context, int64, string, string) error {
+	return errors.New("SvcUser.ChangePassword not stubbed")
+}
+func (f *SvcUser) SetPassword(context.Context, int64, string) error {
+	return errors.New("SvcUser.SetPassword not stubbed")
+}
+func (f *SvcUser) MarkEmailVerified(context.Context, int64) error {
+	return errors.New("SvcUser.MarkEmailVerified not stubbed")
 }
