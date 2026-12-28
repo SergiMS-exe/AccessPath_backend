@@ -41,6 +41,19 @@ var _ Provider = (*postgresProvider)(nil)
 func (p *postgresProvider) Source() string { return p.source }
 
 func (p *postgresProvider) Search(ctx context.Context, query string, limit int) ([]Item, error) {
+	return p.search(ctx, query, limit, nil)
+}
+
+// SearchWithCategories aplica la categoria normalizada en SQL para que el
+// LIMIT cuente solo resultados que cumplen el filtro. Se usa
+// accesspath.place_category, la misma funcion que rellena place.category.
+func (p *postgresProvider) SearchWithCategories(ctx context.Context, query string, limit int, categories []string) ([]Item, error) {
+	return p.search(ctx, query, limit, categories)
+}
+
+var _ CategorySearcher = (*postgresProvider)(nil)
+
+func (p *postgresProvider) search(ctx context.Context, query string, limit int, categories []string) ([]Item, error) {
 	if limit <= 0 {
 		limit = 10
 	}
@@ -79,6 +92,10 @@ func (p *postgresProvider) Search(ctx context.Context, query string, limit int) 
 		      OR search_address ILIKE '%' || accesspath.like_escape(accesspath.normalize_text($1)) || '%' ESCAPE '\'
 		      OR search_name %> accesspath.normalize_text($1)
 		   )
+		   AND (
+		         cardinality(COALESCE($2::text[], ARRAY[]::text[])) = 0
+		         OR accesspath.place_category(category) = ANY(COALESCE($2::text[], ARRAY[]::text[]))
+		   )
 		 ORDER BY
 		     (search_name = accesspath.normalize_text($1)) DESC,
 		     starts_with(search_name, accesspath.normalize_text($1)) DESC,
@@ -86,8 +103,8 @@ func (p *postgresProvider) Search(ctx context.Context, query string, limit int) 
 		     similarity(search_name, accesspath.normalize_text($1)) DESC,
 		     confidence DESC NULLS LAST,
 		     refreshed_at DESC NULLS LAST
-		 LIMIT $2`,
-		query, limit)
+		 LIMIT $3`,
+		query, categories, limit)
 	if err != nil {
 		return nil, err
 	}

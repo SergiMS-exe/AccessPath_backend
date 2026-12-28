@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"context"
+	"fmt"
 
 	"accesspath/internal/models"
 	"accesspath/pkg/limits"
@@ -20,7 +21,7 @@ type PlaceRepository interface {
 	FindNearby(ctx context.Context, f models.NearbyFilter) ([]models.PlaceWithDistance, error)
 	Create(ctx context.Context, req models.CreatePlaceRequest) (*models.Place, error)
 	FindBySourceExternalID(ctx context.Context, source, externalID string) (*models.Place, error)
-	SearchVerified(ctx context.Context, query string, limit int) ([]models.Place, error)
+	SearchVerified(ctx context.Context, query string, limit int, criteria *models.CriteriaFilter) ([]models.Place, error)
 	FindSimilar(ctx context.Context, lat, lng, radiusMeters float64, name string) (*models.Place, error)
 	MarkPublishedTx(ctx context.Context, tx pgx.Tx, placeID int64) error
 	Update(ctx context.Context, id int64, req models.UpdatePlaceRequest) (*models.Place, error)
@@ -42,8 +43,8 @@ var _ PlaceRepository = (*pgPlaceRepository)(nil)
 
 // Listas de columnas reutilizables. El escaneo a struct es por nombre (tags `db`),
 // asi que el ORDEN aqui no tiene que coincidir con el de los campos del struct.
-const placeColumns = `id, code, name, address, latitude, longitude, description, source, external_id, google_ftid, source_url, published, moderation_status, created_by, created_at, updated_at, deleted_at`
-const placeColumnsP = `p.id, p.code, p.name, p.address, p.latitude, p.longitude, p.description, p.source, p.external_id, p.google_ftid, p.source_url, p.published, p.moderation_status, p.created_by, p.created_at, p.updated_at, p.deleted_at`
+const placeColumns = `id, code, name, address, latitude, longitude, description, source, category, external_id, google_ftid, source_url, published, moderation_status, created_by, created_at, updated_at, deleted_at`
+const placeColumnsP = `p.id, p.code, p.name, p.address, p.latitude, p.longitude, p.description, p.source, p.category, p.external_id, p.google_ftid, p.source_url, p.published, p.moderation_status, p.created_by, p.created_at, p.updated_at, p.deleted_at`
 
 // aggSelect es la proyeccion comun del join criterion+dimension+cache a CriterionAggRow.
 const aggSelect = `
@@ -61,29 +62,23 @@ func (r *pgPlaceRepository) FindAll(ctx context.Context, filters models.PlaceFil
 		filters.Offset = 0
 	}
 
-	var total int
-	err := r.db.QueryRow(ctx,
-		`SELECT COUNT(*)
-		 FROM place p
-		 WHERE p.deleted_at IS NULL
-		   AND p.moderation_status = 'verified'
+	const searchCond = `
 		   AND ($1::text = '' OR p.search_name ILIKE '%' || accesspath.like_escape(accesspath.normalize_text($1)) || '%' ESCAPE '\'
-		             OR p.search_address ILIKE '%' || accesspath.like_escape(accesspath.normalize_text($1)) || '%' ESCAPE '\')`,
-		filters.Search).Scan(&total)
-	if err != nil {
+		             OR p.search_address ILIKE '%' || accesspath.like_escape(accesspath.normalize_text($1)) || '%' ESCAPE '\')`
+	extra, args := criteriaConditions(filters.Criteria, []any{filters.Search})
+	where := `WHERE p.deleted_at IS NULL AND p.moderation_status = 'verified'` + searchCond + extra
+
+	// Los filtros se aplican en SQL ANTES de contar y paginar.
+	var total int
+	if err := r.db.QueryRow(ctx, `SELECT COUNT(*) FROM place p `+where, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
+	args = append(args, filters.Limit, filters.Offset)
 	rows, err := r.db.Query(ctx,
-		`SELECT `+placeColumnsP+`
-		 FROM place p
-		 WHERE p.deleted_at IS NULL
-		   AND p.moderation_status = 'verified'
-		   AND ($1::text = '' OR p.search_name ILIKE '%' || accesspath.like_escape(accesspath.normalize_text($1)) || '%' ESCAPE '\'
-		             OR p.search_address ILIKE '%' || accesspath.like_escape(accesspath.normalize_text($1)) || '%' ESCAPE '\')
-		 ORDER BY p.created_at DESC
-		 LIMIT $2 OFFSET $3`,
-		filters.Search, filters.Limit, filters.Offset)
+		`SELECT `+placeColumnsP+` FROM place p `+where+
+			fmt.Sprintf(` ORDER BY p.created_at DESC, p.id DESC LIMIT $%d OFFSET $%d`, len(args)-1, len(args)),
+		args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -129,6 +124,8 @@ func (r *pgPlaceRepository) FindByBounds(ctx context.Context, f models.BoundsFil
 		f.Limit = limits.MaxMapLimit
 	}
 
+	extra, args := criteriaConditions(f.Criteria, []any{f.MinLat, f.MaxLat, f.MinLng, f.MaxLng})
+	args = append(args, f.Limit)
 	rows, err := r.db.Query(ctx,
 		`SELECT `+placeColumnsP+`
 		 FROM place p
@@ -136,10 +133,11 @@ func (r *pgPlaceRepository) FindByBounds(ctx context.Context, f models.BoundsFil
 		   AND p.published = TRUE
 		   AND p.moderation_status = 'verified'
 		   AND p.latitude  BETWEEN $1 AND $2
-		   AND p.longitude BETWEEN $3 AND $4
-		 ORDER BY p.created_at DESC
-		 LIMIT $5`,
-		f.MinLat, f.MaxLat, f.MinLng, f.MaxLng, f.Limit)
+		   AND p.longitude BETWEEN $3 AND $4`+extra+
+			fmt.Sprintf(`
+		 ORDER BY p.created_at DESC, p.id DESC
+		 LIMIT $%d`, len(args)),
+		args...)
 	if err != nil {
 		return nil, err
 	}
@@ -169,6 +167,8 @@ func (r *pgPlaceRepository) FindNearby(ctx context.Context, f models.NearbyFilte
 
 	// Prefiltro por bounding box (usa indices de lat/lon) y clamp numerico del
 	// acos a [-1, 1] para evitar NaN por redondeo en puntos casi identicos.
+	extra, args := criteriaConditions(f.Criteria, []any{f.Lat, f.Lng, f.Radius})
+	args = append(args, f.Limit, f.Offset)
 	rows, err := r.db.Query(ctx,
 		`WITH origin AS (
 		   SELECT radians($1::double precision) AS lat,
@@ -193,10 +193,11 @@ func (r *pgPlaceRepository) FindNearby(ctx context.Context, f models.NearbyFilte
 		   AND (6371 * acos(LEAST(1.0, GREATEST(-1.0,
 		     cos(origin.lat) * cos(radians(p.latitude)) *
 		     cos(radians(p.longitude) - origin.lng) +
-		     sin(origin.lat) * sin(radians(p.latitude)))))) < origin.radius_km
-		 ORDER BY distance
-		 LIMIT $4 OFFSET $5`,
-		f.Lat, f.Lng, f.Radius, f.Limit, f.Offset)
+		     sin(origin.lat) * sin(radians(p.latitude)))))) < origin.radius_km`+extra+
+			fmt.Sprintf(`
+		 ORDER BY distance, p.id
+		 LIMIT $%d OFFSET $%d`, len(args)-1, len(args)),
+		args...)
 	if err != nil {
 		return nil, err
 	}
@@ -206,13 +207,13 @@ func (r *pgPlaceRepository) FindNearby(ctx context.Context, f models.NearbyFilte
 func (r *pgPlaceRepository) Create(ctx context.Context, req models.CreatePlaceRequest) (*models.Place, error) {
 	rows, err := r.db.Query(ctx,
 		`INSERT INTO place (name, address, latitude, longitude, description,
-		                    source, external_id, google_ftid, source_url, moderation_status, created_by)
+		                    source, external_id, google_ftid, source_url, moderation_status, created_by, category)
 		 VALUES ($1, $2, $3, $4, $5,
 		         COALESCE($6::text, 'community'), $7, $8, $9,
-		         COALESCE($10::text, 'verified'), $11)
+		         COALESCE($10::text, 'verified'), $11, accesspath.place_category($12))
 		 RETURNING `+placeColumns,
 		req.Name, req.Address, req.Latitude, req.Longitude, req.Description,
-		req.Source, req.ExternalID, req.GoogleFTID, req.SourceURL, req.ModerationStatus, req.CreatedBy)
+		req.Source, req.ExternalID, req.GoogleFTID, req.SourceURL, req.ModerationStatus, req.CreatedBy, req.Category)
 	if err != nil {
 		return nil, err
 	}
@@ -242,8 +243,9 @@ func (r *pgPlaceRepository) FindBySourceExternalID(ctx context.Context, source, 
 }
 
 // SearchVerified busca lugares creados o verificados en nuestra propia tabla
-// (los que no vienen del catalogo externo). Solo devuelve filas verificadas.
-func (r *pgPlaceRepository) SearchVerified(ctx context.Context, query string, limit int) ([]models.Place, error) {
+// (los que no vienen del catalogo externo). Solo devuelve filas verificadas y
+// aplica el mismo filtro de categoria/criterios que listado, mapa y cercanos.
+func (r *pgPlaceRepository) SearchVerified(ctx context.Context, query string, limit int, criteria *models.CriteriaFilter) ([]models.Place, error) {
 	if limit <= 0 {
 		limit = 10
 	}
@@ -252,24 +254,27 @@ func (r *pgPlaceRepository) SearchVerified(ctx context.Context, query string, li
 	// (similitud por palabra) sobre las columnas generadas `search_*`, que
 	// ya estan normalizadas (sin acentos ni dieresis). El texto de busqueda
 	// se normaliza con la misma funcion, asi que "guelu" encuentra "Güelu".
+	extra, args := criteriaConditions(criteria, []any{query})
+	args = append(args, limit)
 	rows, err := r.db.Query(ctx,
-		`SELECT `+placeColumns+`
-		 FROM place
-		 WHERE deleted_at IS NULL
-		   AND moderation_status = 'verified'
+		`SELECT `+placeColumnsP+`
+		 FROM place p
+		 WHERE p.deleted_at IS NULL
+		   AND p.moderation_status = 'verified'
 		   AND (
-		         search_name ILIKE '%' || accesspath.like_escape(accesspath.normalize_text($1)) || '%' ESCAPE '\'
-		      OR search_address ILIKE '%' || accesspath.like_escape(accesspath.normalize_text($1)) || '%' ESCAPE '\'
-		      OR search_name %> accesspath.normalize_text($1)
-		   )
+		         p.search_name ILIKE '%' || accesspath.like_escape(accesspath.normalize_text($1)) || '%' ESCAPE '\'
+		      OR p.search_address ILIKE '%' || accesspath.like_escape(accesspath.normalize_text($1)) || '%' ESCAPE '\'
+		      OR p.search_name %> accesspath.normalize_text($1)
+		   )`+extra+
+			fmt.Sprintf(`
 		 ORDER BY
-		     (search_name = accesspath.normalize_text($1)) DESC,
-		     starts_with(search_name, accesspath.normalize_text($1)) DESC,
-		     word_similarity(accesspath.normalize_text($1), search_name) DESC,
-		     similarity(search_name, accesspath.normalize_text($1)) DESC,
-		     created_at DESC
-		 LIMIT $2`,
-		query, limit)
+		     (p.search_name = accesspath.normalize_text($1)) DESC,
+		     starts_with(p.search_name, accesspath.normalize_text($1)) DESC,
+		     word_similarity(accesspath.normalize_text($1), p.search_name) DESC,
+		     similarity(p.search_name, accesspath.normalize_text($1)) DESC,
+		     p.created_at DESC, p.id DESC
+		 LIMIT $%d`, len(args)),
+		args...)
 	if err != nil {
 		return nil, err
 	}
@@ -357,7 +362,10 @@ func (r *pgPlaceRepository) GetAccessibilityRows(ctx context.Context, placeID in
 		     COALESCE(pcc.n_unsure, 0) AS n_unsure,
 		     pcc.quality_p50,
 		     COALESCE(pcc.n_photos, 0) AS n_photos,
-		     pcc.last_contribution_at
+		     pcc.last_contribution_at,
+		     COALESCE(pcc.n_favorable, 0)    AS n_favorable,
+		     COALESCE(pcc.n_parcial, 0)      AS n_parcial,
+		     COALESCE(pcc.n_desfavorable, 0) AS n_desfavorable
 		 FROM dimension d
 		 JOIN criterion c ON c.dimension_id = d.id AND c.active = TRUE
 		 LEFT JOIN place_criterion_cache pcc ON pcc.criterion_id = c.id AND pcc.place_id = $1
@@ -381,7 +389,10 @@ func (r *pgPlaceRepository) GetCriterionAggRow(ctx context.Context, placeID, cri
 		     COALESCE(pcc.n_unsure, 0) AS n_unsure,
 		     pcc.quality_p50,
 		     COALESCE(pcc.n_photos, 0) AS n_photos,
-		     pcc.last_contribution_at
+		     pcc.last_contribution_at,
+		     COALESCE(pcc.n_favorable, 0)    AS n_favorable,
+		     COALESCE(pcc.n_parcial, 0)      AS n_parcial,
+		     COALESCE(pcc.n_desfavorable, 0) AS n_desfavorable
 		 FROM criterion c
 		 JOIN dimension d ON d.id = c.dimension_id
 		 LEFT JOIN place_criterion_cache pcc ON pcc.criterion_id = c.id AND pcc.place_id = $1
@@ -403,7 +414,8 @@ func (r *pgPlaceRepository) GetAggRowsByPlaceIDs(ctx context.Context, placeIDs [
 	rows, err := r.db.Query(ctx,
 		`SELECT
 		     pcc.place_id,`+aggSelect+`,
-		     pcc.n_yes, pcc.n_no, pcc.n_unsure, pcc.quality_p50, pcc.n_photos, pcc.last_contribution_at
+		     pcc.n_yes, pcc.n_no, pcc.n_unsure, pcc.quality_p50, pcc.n_photos, pcc.last_contribution_at,
+		     pcc.n_favorable, pcc.n_parcial, pcc.n_desfavorable
 		 FROM place_criterion_cache pcc
 		 JOIN criterion c ON c.id = pcc.criterion_id AND c.active = TRUE
 		 JOIN dimension d ON d.id = c.dimension_id AND d.active = TRUE
@@ -414,4 +426,14 @@ func (r *pgPlaceRepository) GetAggRowsByPlaceIDs(ctx context.Context, placeIDs [
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByName[models.CriterionAggRow])
+}
+
+// ActiveCriterionKeys devuelve las claves de los criterios activos (valida los
+// filtros por criterio).
+func (r *pgPlaceRepository) ActiveCriterionKeys(ctx context.Context) ([]string, error) {
+	rows, err := r.db.Query(ctx, `SELECT key FROM criterion WHERE active = TRUE`)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }

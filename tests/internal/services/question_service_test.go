@@ -245,3 +245,75 @@ func TestQuestionService_Next_DependsOnExcludes(t *testing.T) {
 	assert.Equal(t, "ramp", got.Criterion.Key,
 		"elevator queda excluido por depends_on no satisfecho; ramp es elegible")
 }
+
+// El ascensor depende de movilidad_interior.desnivel por EXISTS, no por color.
+func TestQuestionService_Next_ElevatorDependsOnExistsNotColor(t *testing.T) {
+	const desnivelID, elevatorID = int64(50), int64(200)
+	flag := func(b bool) *bool { return &b }
+
+	cases := []struct {
+		name     string
+		row      models.CriterionAggRow
+		answered []models.AnsweredContribution
+		asked    bool
+	}{
+		{"sin desniveles (exists=false, favorable/verde): no se pregunta",
+			models.CriterionAggRow{CriterionID: desnivelID, NNo: 4, NFavorable: 4}, nil, false},
+		{"escalones insalvables (exists=true, desfavorable/rojo): SI se pregunta",
+			models.CriterionAggRow{CriterionID: desnivelID, NYes: 4, NDesfavorable: 4}, nil, true},
+		{"desnivel salvable (exists=true, parcial/amarillo): se pregunta",
+			models.CriterionAggRow{CriterionID: desnivelID, NYes: 3, NParcial: 3}, nil, true},
+		{"sin datos del lugar: no se pregunta",
+			models.CriterionAggRow{CriterionID: desnivelID}, nil, false},
+		{"mi respuesta exists=true manda sobre el consenso",
+			models.CriterionAggRow{CriterionID: desnivelID, NNo: 9, NFavorable: 9},
+			[]models.AnsweredContribution{{CriterionID: desnivelID, ExistsFlag: flag(true)}}, true},
+		{"mi respuesta exists=false manda sobre el consenso",
+			models.CriterionAggRow{CriterionID: desnivelID, NYes: 9, NDesfavorable: 9},
+			[]models.AnsweredContribution{{CriterionID: desnivelID, ExistsFlag: flag(false)}}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			catalog := &fakes.RepoCatalog{}
+			catalog.GetCatalogFn = func(_ context.Context) ([]models.DimensionDetail, error) {
+				return []models.DimensionDetail{{
+					Dimension: models.Dimension{ID: 1, Key: "movilidad_interior", SortOrder: 1},
+					Criteria: []models.CriterionDetail{
+						{Criterion: models.Criterion{ID: desnivelID, DimensionID: 1, Key: "movilidad_interior.desnivel", Weight: 1},
+							Options: []models.AnswerOption{{ID: 1, CriterionID: desnivelID}}},
+						{Criterion: models.Criterion{ID: elevatorID, DimensionID: 1, Key: "movilidad_interior.ascensor", Weight: 1,
+							DependsOnCriterionID: ptrInt64(desnivelID)},
+							Options: []models.AnswerOption{{ID: 2, CriterionID: elevatorID}}},
+					},
+				}}, nil
+			}
+			place := &fakes.RepoPlace{}
+			place.GetAccessibilityRowsFn = func(_ context.Context, _ int64) ([]models.CriterionAggRow, error) {
+				return []models.CriterionAggRow{c.row}, nil
+			}
+			contrib := &fakes.RepoContribution{}
+			answered := append([]models.AnsweredContribution{}, c.answered...)
+			if len(answered) == 0 {
+				answered = []models.AnsweredContribution{{CriterionID: desnivelID}} // ya respondido sin exists propio
+			}
+			contrib.AnsweredByPlaceFn = func(_ context.Context, _, _ int64) ([]models.AnsweredContribution, error) {
+				return answered, nil
+			}
+			profile := &fakes.RepoProfile{}
+			profile.GetNeedsFn = func(_ context.Context, _ int64) ([]string, error) { return nil, nil }
+			svc := newQuestionSvc(defaultThresholds(), catalog, place, contrib, profile,
+				services.NewAccessibilityService(defaultThresholds()))
+
+			got, err := svc.Next(context.Background(), 1, 1)
+			require.NoError(t, err)
+			if c.asked {
+				require.NotNil(t, got.Criterion)
+				assert.Equal(t, "movilidad_interior.ascensor", got.Criterion.Key)
+			} else {
+				assert.Nil(t, got.Criterion)
+			}
+		})
+	}
+}
+
+func ptrInt64(v int64) *int64 { return &v }

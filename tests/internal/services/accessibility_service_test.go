@@ -22,6 +22,9 @@ func defaultThresholds() *config.AccessibilityThresholds {
 		ConsensoNo:    0.40,
 		CalBuena:      4.0,
 		CalRegular:    2.5,
+
+		UmbralFavorable:    0.60,
+		UmbralDesfavorable: 0.60,
 		Selection: config.AccessibilitySelection{
 			RelevanceMatch:   1.0,
 			RelevanceNoMatch: 0.4,
@@ -54,389 +57,173 @@ func baseRow() models.CriterionAggRow {
 	}
 }
 
+// rowOf crea una fila con recuentos por resultado.
+func rowOf(fav, par, des int) models.CriterionAggRow {
+	r := baseRow()
+	r.NFavorable, r.NParcial, r.NDesfavorable = fav, par, des
+	return r
+}
+
 // --- DeriveCriterion -------------------------------------------------------
 
-func TestDeriveCriterion_NoDataWhenDefinedBelowMin(t *testing.T) {
-	svc := newSvc(t)
-	row := baseRow() // defined=0 (< ConfidenceMin=1)
-
-	cs := svc.DeriveCriterion(row)
-
+func TestDeriveCriterion_NoDataWhenNothingDefined(t *testing.T) {
+	r := rowOf(0, 0, 0)
+	r.NUnsure = 7 // "no lo se" no cuenta como dato
+	cs := newSvc(t).DeriveCriterion(r)
 	assert.Equal(t, models.StateNoData, cs.State)
-	assert.Equal(t, row.CriterionID, cs.CriterionID)
-	assert.Equal(t, row.CriterionKey, cs.Key)
-	assert.Equal(t, row.Prompt, cs.Prompt)
-	assert.Equal(t, row.IsBlocking, cs.IsBlocking)
-	assert.Equal(t, row.ProfileTags, cs.ProfileTags)
-}
-
-func TestDeriveCriterion_RedWhenConsensusBelowNo(t *testing.T) {
-	svc := newSvc(t)
-	row := baseRow()
-	row.NYes = 1
-	row.NNo = 9 // defined=10, consensus=0.1 < 0.40 (ConsensoNo)
-
-	cs := svc.DeriveCriterion(row)
-
-	assert.Equal(t, models.StateRed, cs.State)
-	assert.False(t, cs.Conflict, "rojo no se marca como conflicto (consenso claro)")
-}
-
-func TestDeriveCriterion_GreenWhenConsensusYesAndQualityBuena(t *testing.T) {
-	svc := newSvc(t)
-	row := baseRow()
-	row.NYes = 8
-	row.NNo = 2 // consensus=0.8 >= 0.60 (ConsensoSi)
-	row.QualityP50 = ptrFloat(4.5)
-
-	cs := svc.DeriveCriterion(row)
-
-	assert.Equal(t, models.StateGreen, cs.State)
 	assert.False(t, cs.Conflict)
 }
 
-func TestDeriveCriterion_YellowWhenConsensusYesButQualityMissing(t *testing.T) {
+func TestDeriveCriterion_Thresholds(t *testing.T) {
+	cases := []struct {
+		name         string
+		fav, par, de int
+		state        models.AccessibilityState
+		conflict     bool
+	}{
+		{"una favorable es verde", 1, 0, 0, models.StateGreen, false},
+		{"una desfavorable es rojo", 0, 0, 1, models.StateRed, false},
+		{"una parcial es amarillo", 0, 1, 0, models.StateYellow, false},
+		{"60 % favorables es verde (limite)", 3, 1, 1, models.StateGreen, false},
+		{"59 % favorables no llega (hay desfavorables: conflicto)", 10, 4, 3, models.StateYellow, true}, // 10/17 = 58,8 %
+		{"60 % desfavorables es rojo (limite)", 1, 1, 3, models.StateRed, false},
+		{"mayoria parcial con favorables y desfavorables: conflicto", 1, 5, 1, models.StateYellow, true},
+		{"empate favorable/desfavorable: conflicto", 2, 0, 2, models.StateYellow, true},
+		{"favorables y desfavorables sin mayoria: conflicto", 4, 2, 4, models.StateYellow, true},
+		{"parciales sin desfavorables: amarillo sin conflicto", 2, 4, 0, models.StateYellow, false},
+		{"favorable gana aunque haya desfavorables", 6, 0, 4, models.StateGreen, false},
+		{"verde prevalece si ambos umbrales se cumplieran (no puede)", 6, 0, 4, models.StateGreen, false},
+	}
 	svc := newSvc(t)
-	row := baseRow()
-	row.NYes = 8
-	row.NNo = 2
-	row.QualityP50 = nil // existe pero sin calidad -> amarillo, nunca verde
-
-	cs := svc.DeriveCriterion(row)
-
-	assert.Equal(t, models.StateYellow, cs.State)
-	assert.False(t, cs.Conflict, "amarillo por calidad faltante NO es conflicto")
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cs := svc.DeriveCriterion(rowOf(c.fav, c.par, c.de))
+			assert.Equal(t, c.state, cs.State)
+			assert.Equal(t, c.conflict, cs.Conflict)
+		})
+	}
 }
 
-func TestDeriveCriterion_YellowWhenConsensusYesButQualityBelowBuena(t *testing.T) {
-	svc := newSvc(t)
-	row := baseRow()
-	row.NYes = 8
-	row.NNo = 2
-	row.QualityP50 = ptrFloat(3.0) // < CalBuena (4.0)
-
-	cs := svc.DeriveCriterion(row)
-
-	assert.Equal(t, models.StateYellow, cs.State)
+func TestDeriveCriterion_PositiveAnswersWithoutQualityCanBeGreen(t *testing.T) {
+	// aseos.existe "Si, hay aseo adaptado": exists=true, calidad NULL => favorable.
+	r := rowOf(3, 0, 0)
+	r.NYes = 3
+	r.QualityP50 = nil
+	assert.Equal(t, models.StateGreen, newSvc(t).DeriveCriterion(r).State)
 }
 
-func TestDeriveCriterion_YellowWithConflictWhenConsensusMiddle(t *testing.T) {
-	svc := newSvc(t)
-	row := baseRow()
-	row.NYes = 5
-	row.NNo = 5 // consensus=0.5, entre 0.40 y 0.60
-
-	cs := svc.DeriveCriterion(row)
-
-	assert.Equal(t, models.StateYellow, cs.State)
-	assert.True(t, cs.Conflict, "consenso intermedio SI se marca como conflicto")
+func TestDeriveCriterion_ExistsFalseCanBeFavorable(t *testing.T) {
+	// movilidad_interior.desnivel "Todo a un mismo nivel": exists=false pero
+	// favorable => verde, no rojo.
+	r := rowOf(4, 0, 0)
+	r.NNo = 4
+	cs := newSvc(t).DeriveCriterion(r)
+	assert.Equal(t, models.StateGreen, cs.State)
+	assert.Equal(t, 4, cs.NNo, "n_no conserva su significado para clientes antiguos")
 }
 
-func TestDeriveCriterion_PopulatesConfidenceCounts(t *testing.T) {
-	svc := newSvc(t)
-	row := baseRow()
-	row.NYes = 5
-	row.NNo = 3
-	row.NUnsure = 2
+func TestDeriveCriterion_KeepsLegacyCountsAndQuality(t *testing.T) {
+	r := rowOf(2, 1, 0)
+	r.NYes, r.NNo, r.NUnsure = 3, 0, 2
+	r.QualityP50 = ptrFloat(4.5)
+	cs := newSvc(t).DeriveCriterion(r)
+	assert.Equal(t, 3, cs.NYes)
+	assert.Equal(t, 2, cs.NUnsure)
+	require.NotNil(t, cs.QualityP50)
+	assert.Equal(t, 4.5, *cs.QualityP50)
+	assert.Equal(t, 2, cs.NFavorable)
+	assert.Equal(t, 1, cs.NParcial)
+}
 
-	cs := svc.DeriveCriterion(row)
-
-	assert.Equal(t, 8, cs.Confidence.NDefined, "NDefined = NYes + NNo")
+func TestDeriveCriterion_ConfidenceCounts(t *testing.T) {
+	r := rowOf(3, 1, 1)
+	r.NUnsure = 2
+	cs := newSvc(t).DeriveCriterion(r)
+	assert.Equal(t, 5, cs.Confidence.NDefined)
 	assert.Equal(t, 2, cs.Confidence.NUnsure)
-}
-
-// --- confidence (vía DeriveCriterion, único punto de entrada público) ------
-
-func TestConfidence_NoneWhenNoDefined(t *testing.T) {
-	svc := newSvc(t)
-	row := baseRow()
-	row.NYes = 0
-	row.NNo = 0
-	row.NUnsure = 5
-
-	cs := svc.DeriveCriterion(row)
-
-	assert.Equal(t, "none", cs.Confidence.Level)
-}
-
-func TestConfidence_LowForOneDefined(t *testing.T) {
-	svc := newSvc(t)
-	row := baseRow()
-	row.NYes = 1
-	row.NNo = 0 // defined=1, n_unsure=0 -> photo_ratio=0
-
-	cs := svc.DeriveCriterion(row)
-
-	assert.Equal(t, "low", cs.Confidence.Level)
-}
-
-func TestConfidence_LowBecomesMediumIfHasPhoto(t *testing.T) {
-	svc := newSvc(t)
-	row := baseRow()
-	row.NYes = 1
-	row.NNo = 0
-	row.NPhotos = 1 // photo_ratio = 1/1 = 1.0 > 0 -> sube low a medium
-
-	cs := svc.DeriveCriterion(row)
-
-	assert.Equal(t, "medium", cs.Confidence.Level)
-}
-
-func TestConfidence_MediumForTwoOrFour(t *testing.T) {
-	svc := newSvc(t)
-	row := baseRow()
-	row.NYes = 3
-	row.NNo = 1 // defined=4
-
-	cs := svc.DeriveCriterion(row)
-
-	assert.Equal(t, "medium", cs.Confidence.Level)
-}
-
-func TestConfidence_HighForFiveOrMore(t *testing.T) {
-	svc := newSvc(t)
-	row := baseRow()
-	row.NYes = 5
-	row.NNo = 0 // defined=5
-
-	cs := svc.DeriveCriterion(row)
-
 	assert.Equal(t, "high", cs.Confidence.Level)
 }
 
-func TestConfidence_PhotoRatioConsidersUnsure(t *testing.T) {
+func TestConfidence_Levels(t *testing.T) {
 	svc := newSvc(t)
-	row := baseRow()
-	row.NYes = 2
-	row.NNo = 0
-	row.NUnsure = 2
-	row.NPhotos = 1 // ratio = 1 / (2+2) = 0.25
-
-	cs := svc.DeriveCriterion(row)
-
-	assert.InDelta(t, 0.25, cs.Confidence.PhotoRatio, 0.001)
-	assert.Equal(t, "medium", cs.Confidence.Level)
+	assert.Equal(t, "none", svc.DeriveCriterion(rowOf(0, 0, 0)).Confidence.Level)
+	assert.Equal(t, "low", svc.DeriveCriterion(rowOf(1, 0, 0)).Confidence.Level)
+	assert.Equal(t, "medium", svc.DeriveCriterion(rowOf(1, 1, 0)).Confidence.Level)
+	assert.Equal(t, "high", svc.DeriveCriterion(rowOf(5, 0, 0)).Confidence.Level)
+	r := rowOf(1, 0, 0)
+	r.NPhotos = 1
+	cs := svc.DeriveCriterion(r)
+	assert.Equal(t, "medium", cs.Confidence.Level, "una foto sube la confianza")
+	assert.InDelta(t, 1.0, cs.Confidence.PhotoRatio, 0.001)
 }
 
 func TestConfidence_PreservesLastContributionAt(t *testing.T) {
-	svc := newSvc(t)
-	when := time.Date(2025, 1, 15, 12, 0, 0, 0, time.UTC)
-	row := baseRow()
-	row.NYes = 5
-	row.LastContributionAt = &when
-
-	cs := svc.DeriveCriterion(row)
-
-	assert.NotNil(t, cs.Confidence.LastContributionAt)
-	assert.Equal(t, when, *cs.Confidence.LastContributionAt)
+	now := time.Now()
+	r := rowOf(5, 0, 0)
+	r.LastContributionAt = &now
+	cs := newSvc(t).DeriveCriterion(r)
+	require.NotNil(t, cs.Confidence.LastContributionAt)
+	assert.True(t, cs.Confidence.LastContributionAt.Equal(now))
 }
 
 // --- BuildDimensions / rollup ---------------------------------------------
 
-func TestBuildDimensions_GroupsByDimensionAndOrdersByInput(t *testing.T) {
-	svc := newSvc(t)
+func rowFor(dim, crit int64, blocking bool, fav, par, des int) models.CriterionAggRow {
+	r := rowOf(fav, par, des)
+	r.DimensionID = dim
+	r.CriterionID = crit
+	r.IsBlocking = blocking
+	return r
+}
 
-	rows := []models.CriterionAggRow{
-		baseRow(), // dim 10, crit 100
-		func() models.CriterionAggRow {
-			r := baseRow()
-			r.DimensionID = 10
-			r.CriterionID = 101
-			r.CriterionKey = "elevator"
-			r.NYes = 1
-			return r
-		}(),
-		func() models.CriterionAggRow {
-			r := baseRow()
-			r.DimensionID = 20
-			r.DimensionKey = "visual"
-			r.DimensionName = "Visual"
-			r.CriterionID = 200
-			r.CriterionKey = "braille"
-			r.NYes = 1
-			return r
-		}(),
-	}
-
-	dims := svc.BuildDimensions(rows)
-
-	assert.Len(t, dims, 2, "debe haber dos dimensiones (10 y 20)")
-	assert.Equal(t, int64(10), dims[0].DimensionID, "orden por DimensionID del input")
-	assert.Equal(t, int64(20), dims[1].DimensionID)
+func TestBuildDimensions_GroupsByDimension(t *testing.T) {
+	dims := newSvc(t).BuildDimensions([]models.CriterionAggRow{
+		rowFor(10, 100, true, 0, 0, 0), rowFor(10, 101, true, 1, 0, 0), rowFor(20, 200, true, 1, 0, 0),
+	})
+	require.Len(t, dims, 2)
 	assert.Len(t, dims[0].Criteria, 2)
 	assert.Len(t, dims[1].Criteria, 1)
 }
 
 func TestBuildDimensions_RollupIsWorstBlocking(t *testing.T) {
-	svc := newSvc(t)
-
-	rows := []models.CriterionAggRow{
-		func() models.CriterionAggRow {
-			r := baseRow()
-			r.IsBlocking = true
-			r.NYes = 1
-			r.NNo = 9 // red
-			return r
-		}(),
-		func() models.CriterionAggRow {
-			r := baseRow()
-			r.CriterionID = 101
-			r.IsBlocking = true
-			r.NYes = 10 // green
-			return r
-		}(),
-		func() models.CriterionAggRow {
-			r := baseRow()
-			r.CriterionID = 102
-			r.IsBlocking = false
-			r.NYes = 1
-			r.NNo = 0 // green, no bloqueante
-			return r
-		}(),
-	}
-
-	dims := svc.BuildDimensions(rows)
-
-	require.Len(t, dims, 1)
-	assert.Equal(t, models.StateRed, dims[0].State,
-		"rollup = peor entre bloqueantes con datos")
+	dims := newSvc(t).BuildDimensions([]models.CriterionAggRow{
+		rowFor(10, 100, true, 0, 0, 9), // rojo
+		rowFor(10, 101, true, 10, 0, 0),
+		rowFor(10, 102, false, 1, 0, 0),
+	})
+	assert.Equal(t, models.StateRed, dims[0].State)
 }
 
 func TestBuildDimensions_RollupFallsBackToAllWhenNoBlockingWithData(t *testing.T) {
-	svc := newSvc(t)
-
-	rows := []models.CriterionAggRow{
-		func() models.CriterionAggRow {
-			r := baseRow()
-			r.IsBlocking = false
-			r.NYes = 1
-			r.NNo = 9 // red, no bloqueante
-			return r
-		}(),
-		func() models.CriterionAggRow {
-			r := baseRow()
-			r.CriterionID = 101
-			r.IsBlocking = false
-			r.NYes = 10 // green, no bloqueante
-			return r
-		}(),
-	}
-
-	dims := svc.BuildDimensions(rows)
-
-	require.Len(t, dims, 1)
-	assert.Equal(t, models.StateRed, dims[0].State,
-		"sin bloqueantes con datos, rollup = peor entre todos")
-}
-
-func TestBuildDimensions_RollupNoDataWhenAllCriteriaNoData(t *testing.T) {
-	svc := newSvc(t)
-	// baseRow tiene defined=0 -> cada criterio es NoData
-	dims := svc.BuildDimensions([]models.CriterionAggRow{baseRow()})
-
-	require.Len(t, dims, 1)
-	assert.Equal(t, models.StateNoData, dims[0].State,
-		"si todos los criterios son NoData, dimension = NoData")
-}
-
-func TestBuildDimensions_RollupPropagatesConflict(t *testing.T) {
-	svc := newSvc(t)
-
-	rows := []models.CriterionAggRow{
-		func() models.CriterionAggRow {
-			r := baseRow()
-			r.NYes = 5
-			r.NNo = 5 // yellow con conflict=true
-			return r
-		}(),
-	}
-
-	dims := svc.BuildDimensions(rows)
-
-	require.Len(t, dims, 1)
+	dims := newSvc(t).BuildDimensions([]models.CriterionAggRow{
+		rowFor(10, 100, true, 0, 0, 0),  // bloqueante sin datos
+		rowFor(10, 101, false, 0, 1, 0), // amarillo
+		rowFor(10, 102, false, 10, 0, 0),
+	})
 	assert.Equal(t, models.StateYellow, dims[0].State)
-	assert.True(t, dims[0].Conflict, "la dimension propaga el conflict")
 }
 
-func TestBuildDimensions_EmptyInputProducesEmptyResult(t *testing.T) {
+func TestBuildDimensions_NoDataAndConflictPropagation(t *testing.T) {
 	svc := newSvc(t)
-
-	dims := svc.BuildDimensions(nil)
-
-	assert.Empty(t, dims)
+	assert.Equal(t, models.StateNoData, svc.BuildDimensions([]models.CriterionAggRow{rowFor(10, 100, true, 0, 0, 0)})[0].State)
+	dims := svc.BuildDimensions([]models.CriterionAggRow{rowFor(10, 100, true, 2, 0, 2)})
+	assert.True(t, dims[0].Conflict)
+	assert.Empty(t, svc.BuildDimensions(nil))
 }
 
-// --- OverallState ----------------------------------------------------------
-
-func TestOverallState_NoDataForEmptyDims(t *testing.T) {
+func TestOverallState(t *testing.T) {
 	svc := newSvc(t)
-
-	got := svc.OverallState(nil)
-
-	assert.Equal(t, models.StateNoData, got)
+	assert.Equal(t, models.StateNoData, svc.OverallState(nil))
+	dims := []models.DimensionScore{{State: models.StateGreen}, {State: models.StateNoData}, {State: models.StateYellow}}
+	assert.Equal(t, models.StateYellow, svc.OverallState(dims))
+	dims = append(dims, models.DimensionScore{State: models.StateRed})
+	assert.Equal(t, models.StateRed, svc.OverallState(dims))
 }
-
-func TestOverallState_AllNoDataYieldsNoData(t *testing.T) {
-	svc := newSvc(t)
-
-	dims := []models.DimensionScore{
-		{State: models.StateNoData},
-		{State: models.StateNoData},
-	}
-
-	got := svc.OverallState(dims)
-
-	assert.Equal(t, models.StateNoData, got)
-}
-
-func TestOverallState_PicksWorstNonNoData(t *testing.T) {
-	svc := newSvc(t)
-
-	dims := []models.DimensionScore{
-		{State: models.StateGreen},
-		{State: models.StateYellow},
-		{State: models.StateRed},
-		{State: models.StateNoData}, // ignorado
-	}
-
-	got := svc.OverallState(dims)
-
-	assert.Equal(t, models.StateRed, got)
-}
-
-// --- BuildPlaceAccessibility ----------------------------------------------
 
 func TestBuildPlaceAccessibility_PopulatesOverallState(t *testing.T) {
-	svc := newSvc(t)
-
-	rows := []models.CriterionAggRow{
-		func() models.CriterionAggRow {
-			r := baseRow()
-			r.NYes = 8
-			r.NNo = 2 // green
-			return r
-		}(),
-		func() models.CriterionAggRow {
-			r := baseRow()
-			r.DimensionID = 20
-			r.CriterionID = 200
-			r.NYes = 1
-			r.NNo = 9 // red
-			return r
-		}(),
-	}
-
-	got := svc.BuildPlaceAccessibility(rows)
-
-	assert.NotNil(t, got.Dimensions)
-	assert.Equal(t, models.StateRed, got.OverallState)
-}
-
-func TestBuildPlaceAccessibility_AllNoDataOverallIsNoData(t *testing.T) {
-	svc := newSvc(t)
-	rows := []models.CriterionAggRow{baseRow()} // defined=0
-
-	got := svc.BuildPlaceAccessibility(rows)
-
-	assert.Equal(t, models.StateNoData, got.OverallState)
+	pa := newSvc(t).BuildPlaceAccessibility([]models.CriterionAggRow{
+		rowFor(10, 100, true, 8, 0, 0), rowFor(20, 200, true, 0, 0, 1),
+	})
+	assert.Equal(t, models.StateRed, pa.OverallState)
+	assert.Len(t, pa.Dimensions, 2)
 }

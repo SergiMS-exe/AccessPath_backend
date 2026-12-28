@@ -91,7 +91,7 @@ func TestPlaceHandler_GetAll_PassesThroughFilters(t *testing.T) {
 	w := do(r, http.MethodGet, "/places?limit=10&offset=5", "")
 
 	assert.Equal(t, http.StatusOK, w.Code)
-	assert.JSONEq(t, `{"data":{"places":[{"id":1,"code":"","name":"x","latitude":0,"longitude":0,"source":"","published":false,"moderation_status":"","created_by":0,"created_at":"0001-01-01T00:00:00Z","updated_at":"0001-01-01T00:00:00Z"}],"total":1,"limit":10,"offset":5}}`, w.Body.String())
+	assert.JSONEq(t, `{"data":{"places":[{"id":1,"code":"","name":"x","latitude":0,"longitude":0,"source":"","category":"","published":false,"moderation_status":"","created_by":0,"created_at":"0001-01-01T00:00:00Z","updated_at":"0001-01-01T00:00:00Z"}],"total":1,"limit":10,"offset":5}}`, w.Body.String())
 }
 
 func TestPlaceHandler_GetAll_InvalidLimitFallsBackToDefault(t *testing.T) {
@@ -253,7 +253,7 @@ func TestPlaceHandler_GetByID_InvalidIDReturns400(t *testing.T) {
 
 func TestPlaceHandler_GetByID_NotFoundReturns404(t *testing.T) {
 	svc := &fakes.SvcPlace{}
-	svc.GetByIDFn = func(_ context.Context, _ int64) (*models.PlaceDetail, error) {
+	svc.GetByIDFn = func(_ context.Context, _, _ int64) (*models.PlaceDetail, error) {
 		return nil, apperr.NotFound("places.detail", "Place")
 	}
 	h := handlers.NewPlaceHandler(svc)
@@ -264,7 +264,7 @@ func TestPlaceHandler_GetByID_NotFoundReturns404(t *testing.T) {
 
 func TestPlaceHandler_GetByID_HappyPathReturns200(t *testing.T) {
 	svc := &fakes.SvcPlace{}
-	svc.GetByIDFn = func(_ context.Context, id int64) (*models.PlaceDetail, error) {
+	svc.GetByIDFn = func(_ context.Context, id, _ int64) (*models.PlaceDetail, error) {
 		return &models.PlaceDetail{Place: models.Place{ID: id, Name: "x"}}, nil
 	}
 	h := handlers.NewPlaceHandler(svc)
@@ -302,6 +302,87 @@ func TestPlaceHandler_Search_HappyPathReturns200(t *testing.T) {
 	r := newPlaceRouter(http.MethodGet, "/places/search", false, h.Search)
 	w := do(r, http.MethodGet, "/places/search?q=cafe", "")
 	assert.Equal(t, http.StatusOK, w.Code)
+}
+
+func TestPlaceHandler_Search_ParsesCriteriaFilters(t *testing.T) {
+	var got models.SearchOptions
+	svc := &fakes.SvcPlace{}
+	svc.SearchFn = func(_ context.Context, opts models.SearchOptions) ([]models.PlaceSearchItem, error) {
+		got = opts
+		return []models.PlaceSearchItem{}, nil
+	}
+	h := handlers.NewPlaceHandler(svc)
+	r := newPlaceRouter(http.MethodGet, "/places/search", false, h.Search)
+
+	w := do(r, http.MethodGet,
+		"/places/search?q=cafe&lat=43.4&lng=-5.8&limit=5&criteria=acceso.entrada,movilidad_interior.ascensor%7Cmovilidad_interior.desnivel&include_partial=true&confirmed_only=true&category=cafe,hotel", "")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "cafe", got.Query)
+	assert.Equal(t, 5, got.Limit)
+	require.NotNil(t, got.Latitude)
+	assert.InDelta(t, 43.4, *got.Latitude, 0.0001)
+	require.NotNil(t, got.Longitude)
+	assert.InDelta(t, -5.8, *got.Longitude, 0.0001)
+	require.NotNil(t, got.Criteria)
+	assert.Equal(t, [][]string{{"acceso.entrada"}, {"movilidad_interior.ascensor", "movilidad_interior.desnivel"}}, got.Criteria.Groups)
+	assert.True(t, got.Criteria.IncludePartial)
+	assert.True(t, got.Criteria.ConfirmedOnly)
+	assert.Equal(t, []string{"cafe", "hotel"}, got.Criteria.Categories)
+
+	got = models.SearchOptions{}
+	do(r, http.MethodGet, "/places/search?q=cafe", "")
+	assert.Nil(t, got.Criteria, "sin filtros no hay criterios")
+}
+
+func TestPlaceHandler_Search_RejectsMalformedFilters(t *testing.T) {
+	svc := &fakes.SvcPlace{}
+	called := false
+	svc.SearchFn = func(_ context.Context, _ models.SearchOptions) ([]models.PlaceSearchItem, error) {
+		called = true
+		return nil, nil
+	}
+	h := handlers.NewPlaceHandler(svc)
+	r := newPlaceRouter(http.MethodGet, "/places/search", false, h.Search)
+	for _, q := range []string{
+		"criteria=acceso.entrada%27%3BDROP",
+		"criteria=sinpunto",
+		"category=Cafe%27%3B--",
+	} {
+		w := do(r, http.MethodGet, "/places/search?q=cafe&"+q, "")
+		assert.Equal(t, http.StatusBadRequest, w.Code, q)
+	}
+	assert.False(t, called, "no se llama al servicio con filtros invalidos")
+}
+
+func TestPlaceHandler_SuggestFilters_ParsesAndReturnsSuggestions(t *testing.T) {
+	var got *models.CriteriaFilter
+	svc := &fakes.SvcPlace{}
+	svc.SuggestFiltersFn = func(_ context.Context, f *models.CriteriaFilter) ([]models.FilterSuggestion, error) {
+		got = f
+		return []models.FilterSuggestion{{Action: models.FilterSuggestionIncludePartial, Label: "Incluir parciales"}}, nil
+	}
+	h := handlers.NewPlaceHandler(svc)
+	r := newPlaceRouter(http.MethodGet, "/places/filter-suggestions", false, h.SuggestFilters)
+
+	w := do(r, http.MethodGet,
+		"/places/filter-suggestions?criteria=acceso.entrada&include_partial=true&confirmed_only=true&category=cafe", "")
+	assert.Equal(t, http.StatusOK, w.Code)
+	require.NotNil(t, got)
+	assert.Equal(t, [][]string{{"acceso.entrada"}}, got.Groups)
+	assert.True(t, got.IncludePartial)
+	assert.True(t, got.ConfirmedOnly)
+	assert.Equal(t, []string{"cafe"}, got.Categories)
+	assert.JSONEq(t, `{"data":[{"action":"include_partial","label":"Incluir parciales"}]}`, w.Body.String())
+}
+
+func TestPlaceHandler_SuggestFilters_RejectsMalformedFilters(t *testing.T) {
+	svc := &fakes.SvcPlace{}
+	h := handlers.NewPlaceHandler(svc)
+	r := newPlaceRouter(http.MethodGet, "/places/filter-suggestions", false, h.SuggestFilters)
+	for _, q := range []string{"criteria=sinpunto", "category=No%20Valida"} {
+		w := do(r, http.MethodGet, "/places/filter-suggestions?"+q, "")
+		assert.Equal(t, http.StatusBadRequest, w.Code, q)
+	}
 }
 
 // --- Create ---------------------------------------------------------------
@@ -577,4 +658,73 @@ func TestPlaceHandler_CreateCommunity_DuplicateReturns200(t *testing.T) {
 	w := do(r, http.MethodPost, "/places/community",
 		`{"name":"Bar Nuevo","address":"Calle X, 1","latitude":43.4,"longitude":-5.8}`)
 	assert.Equal(t, http.StatusOK, w.Code)
+}
+
+// La respuesta personalizada (my_submission) nunca puede entrar en cachés compartidas.
+func TestPlaceHandler_GetByID_PersonalizedResponseIsNotCacheable(t *testing.T) {
+	var seenViewer int64
+	svc := &fakes.SvcPlace{}
+	svc.GetByIDFn = func(_ context.Context, id, viewer int64) (*models.PlaceDetail, error) {
+		seenViewer = viewer
+		d := &models.PlaceDetail{Place: models.Place{ID: id}}
+		if viewer > 0 {
+			d.HasMySubmission = true
+			d.MySubmission = &models.MySubmission{Submission: models.Submission{UserID: viewer}}
+		}
+		return d, nil
+	}
+	h := handlers.NewPlaceHandler(svc)
+
+	auth := do(newPlaceRouter(http.MethodGet, "/places/:id", true, h.GetByID), http.MethodGet, "/places/7", "")
+	assert.Equal(t, http.StatusOK, auth.Code)
+	assert.Equal(t, int64(42), seenViewer)
+	assert.Equal(t, "private, no-store", auth.Header().Get("Cache-Control"))
+	assert.Contains(t, auth.Header().Values("Vary"), "Authorization")
+	assert.Contains(t, auth.Body.String(), `"has_my_submission":true`)
+
+	anon := do(newPlaceRouter(http.MethodGet, "/places/:id", false, h.GetByID), http.MethodGet, "/places/7", "")
+	assert.Equal(t, http.StatusOK, anon.Code, "sin sesion la ficha sigue funcionando")
+	assert.NotContains(t, anon.Body.String(), `"my_submission"`)
+	assert.Contains(t, anon.Body.String(), `"has_my_submission":false`)
+	assert.Contains(t, anon.Header().Values("Vary"), "Authorization")
+}
+
+func TestPlaceHandler_GetAll_ParsesCriteriaFilters(t *testing.T) {
+	var got models.PlaceFilters
+	svc := &fakes.SvcPlace{}
+	svc.GetAllFn = func(_ context.Context, f models.PlaceFilters) (*models.PlaceListResult, error) {
+		got = f
+		return &models.PlaceListResult{Places: []models.Place{}, Limit: f.Limit, Offset: f.Offset}, nil
+	}
+	h := handlers.NewPlaceHandler(svc)
+	r := newPlaceRouter(http.MethodGet, "/places", false, h.GetAll)
+
+	w := do(r, http.MethodGet,
+		"/places?criteria=acceso.entrada,movilidad_interior.ascensor%7Cmovilidad_interior.desnivel&include_partial=true&confirmed_only=true&category=cafe,hotel&limit=5&offset=10", "")
+	assert.Equal(t, http.StatusOK, w.Code)
+	require.NotNil(t, got.Criteria)
+	assert.Equal(t, [][]string{{"acceso.entrada"}, {"movilidad_interior.ascensor", "movilidad_interior.desnivel"}}, got.Criteria.Groups)
+	assert.True(t, got.Criteria.IncludePartial)
+	assert.True(t, got.Criteria.ConfirmedOnly)
+	assert.Equal(t, []string{"cafe", "hotel"}, got.Criteria.Categories)
+	assert.Equal(t, 5, got.Limit)
+	assert.Equal(t, 10, got.Offset)
+
+	got = models.PlaceFilters{}
+	do(r, http.MethodGet, "/places?limit=5", "")
+	assert.Nil(t, got.Criteria, "sin filtros no hay criterios")
+}
+
+func TestPlaceHandler_Filters_RejectMalformedValues(t *testing.T) {
+	svc := &fakes.SvcPlace{}
+	h := handlers.NewPlaceHandler(svc)
+	r := newPlaceRouter(http.MethodGet, "/places", false, h.GetAll)
+	for _, q := range []string{
+		"criteria=acceso.entrada%27%3BDROP",
+		"criteria=sinpunto",
+		"category=Cafe%27%3B--",
+	} {
+		w := do(r, http.MethodGet, "/places?"+q, "")
+		assert.Equal(t, http.StatusBadRequest, w.Code, q)
+	}
 }

@@ -122,8 +122,9 @@ Eliminado en la misma migración: `place.google_place_id`, su índice y la tabla
 ```
 pkg/catalog/
   item.go        Item (fila + JSON), SecondaryText, HaversineMeters, BoundingBox
-  provider.go    Provider (interfaz), ErrNotFound
-  postgres.go    postgresProvider: Search, Details, Nearby
+  category.go    PlaceCategory: normaliza categoria cruda (paridad con SQL)
+  provider.go    Provider (interfaz), CategorySearcher, ErrNotFound
+  postgres.go    postgresProvider: Search, SearchWithCategories, Details, Nearby
   matching.go    BestMatch, NameScore, Normalize
 pkg/gmaplink/
   parser.go      Parse: clasifica y extrae datos de la URL (sin red)
@@ -145,10 +146,20 @@ type Provider interface {
     Details(ctx, source, externalID string) (*Item, error)
     Nearby(ctx, lat, lng, radiusMeters float64, name string) ([]Item, error)
 }
+
+// Extensión opcional: filtra por categoría normalizada antes del LIMIT.
+type CategorySearcher interface {
+    SearchWithCategories(ctx, query string, limit int, categories []string) ([]Item, error)
+}
 ```
 
 `Nearby` devuelve candidatos por caja + similitud; la decisión final (≤50 m y
-score) se toma en Go para poder testearla sin base de datos.
+score) se toma en Go para poder testearla sin base de datos. `postgresProvider`
+implementa `CategorySearcher` usando `accesspath.place_category(category)` en
+SQL; si otro proveedor no la implementa, el servicio filtra en Go con
+`catalog.PlaceCategory` (misma normalización). El catálogo externo no tiene
+datos de accesibilidad: los filtros por criterio solo pueden aplicarse a
+lugares locales con `place_criterion_cache`.
 
 ### 3.2 Matching
 
@@ -202,6 +213,17 @@ Público. Rate limit 10/s por IP.
 | `q` | obligatorio |
 | `lat`, `lng` | opcionales; añaden `distance_meters` |
 | `limit` | defecto 10; se recorta a 1..20 |
+| `criteria`, `include_partial`, `confirmed_only`, `category` | mismos filtros y sintaxis que `/places`, `/places/map` y `/places/nearby` |
+
+Los filtros se validan igual que en el resto de endpoints (`400
+places.invalid_filter`). La categoría se normaliza con `place_category` y se
+aplica tanto al catálogo externo como a `place`. Los filtros por criterio
+(`criteria`, `confirmed_only`, `include_partial`) se aplican a los lugares
+locales verificados mediante `criteriaConditions`/`place_criterion_cache`; el
+catálogo externo se omite cuando hay filtros por criterio porque no tiene datos
+de accesibilidad y "sin datos nunca cumple". `include_partial=true` admite
+amarillo además de verde; `confirmed_only=true` exige el mínimo de respuestas
+definidas y recencia configurados en `config/accessibility.json`.
 
 La respuesta va envuelta en el envelope común (`{"data": [...]}`), igual que el
 resto de la API. Cada elemento:
@@ -234,6 +256,24 @@ Comportamiento:
 
 Si el servicio se construye sin proveedor (solo ocurre en tests) →
 `503 places.catalog_unavailable`. En la app el proveedor siempre existe.
+
+### 4.1.1 Sugerencias de filtros
+
+Cuando un listado filtrado no devuelve resultados, `GET /places` incluye
+`suggestions` con alternativas ordenadas para relajar el filtro:
+`include_partial`, `remove_confirmed_only`, `remove_criterion` (por cada grupo
+`A|B`), `remove_category` (por cada categoría) y `clear_filters` si hay más de
+una restricción. `GET /places/filter-suggestions` acepta los mismos parámetros
+y devuelve directamente esa lista para que mapa, cercanos o búsqueda puedan
+ofrecerla cuando su respuesta venga vacía.
+
+La categoría cruda se normaliza con `accesspath.place_category` (y su espejo
+`catalog.PlaceCategory` para el fallback en Go) a la lista cerrada
+`restaurant, cafe, hotel, museum, theater, library, shop, mall, hospital,
+pharmacy, park, transport, other`. Los patrones evitan falsos positivos claros
+(p. ej. `barber_shop` → `shop`, `training_center` → `other`, `parking_lot` →
+`transport`) y tienen tests unitarios y de paridad SQL cuando hay Postgres de
+pruebas.
 
 ### 4.2 `POST /places/from-catalog`
 

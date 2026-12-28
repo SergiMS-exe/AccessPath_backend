@@ -29,13 +29,16 @@ type Criterion struct {
 }
 
 type AnswerOption struct {
-	ID           int64   `db:"id" json:"id"`
-	CriterionID  int64   `db:"criterion_id" json:"criterion_id"`
-	Label        string  `db:"label" json:"label"`
-	ExistsValue  *bool   `db:"exists_value" json:"exists_value,omitempty"`
-	QualityValue *int    `db:"quality_value" json:"quality_value,omitempty"`
-	IsUnsure     bool    `db:"is_unsure" json:"is_unsure"`
-	SortOrder    int     `db:"sort_order" json:"sort_order"`
+	ID           int64  `db:"id" json:"id"`
+	CriterionID  int64  `db:"criterion_id" json:"criterion_id"`
+	Label        string `db:"label" json:"label"`
+	ExistsValue  *bool  `db:"exists_value" json:"exists_value,omitempty"`
+	QualityValue *int   `db:"quality_value" json:"quality_value,omitempty"`
+	IsUnsure     bool   `db:"is_unsure" json:"is_unsure"`
+	SortOrder    int    `db:"sort_order" json:"sort_order"`
+	// Outcome: favorable | parcial | desfavorable | sin_dato. Campo nuevo y
+	// opcional para los clientes antiguos.
+	Outcome string `db:"outcome" json:"outcome"`
 }
 
 // --- DTOs de lectura del catalogo (GET /dimensions) ---

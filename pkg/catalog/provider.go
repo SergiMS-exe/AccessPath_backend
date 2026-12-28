@@ -23,3 +23,12 @@ type Provider interface {
 	// servicio, para que sea testeable sin base de datos.
 	Nearby(ctx context.Context, lat, lng, radiusMeters float64, name string) ([]Item, error)
 }
+
+// CategorySearcher es la extension opcional de Provider para filtrar por
+// categoria normalizada en la propia consulta (sin recortar resultados despues
+// de aplicar limit). Si un proveedor no la implementa, el servicio busca y
+// filtra en Go con PlaceCategory. El catalogo no tiene datos de accesibilidad,
+// asi que los filtros por criterio nunca se le pueden aplicar.
+type CategorySearcher interface {
+	SearchWithCategories(ctx context.Context, query string, limit int, categories []string) ([]Item, error)
+}

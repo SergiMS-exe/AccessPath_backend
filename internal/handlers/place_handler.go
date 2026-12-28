@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"accesspath/internal/middleware"
 	"accesspath/internal/models"
 	"accesspath/internal/services"
 	"accesspath/pkg/apperr"
@@ -24,6 +25,21 @@ func NewPlaceHandler(service services.PlaceService) *PlaceHandler {
 	return &PlaceHandler{service: service}
 }
 
+// GetAll godoc
+// @Summary      Lista de lugares (paginada, con filtros)
+// @Description  Los filtros se aplican en SQL antes de paginar: total, limit y offset son correctos.
+// @Tags         places
+// @Produce      json
+// @Param        search  query   string  false  "Texto"
+// @Param        limit   query   int     false  "Página" default(20)
+// @Param        offset  query   int     false  "Desplazamiento" default(0)
+// @Param        criteria        query   string  false  "Criterios (claves) que deben estar en verde: 'a.b,c.d' = Y; 'a.b|c.d' = O dentro de un grupo"
+// @Param        include_partial query   bool    false  "Admite también criterios en amarillo (parciales)"
+// @Param        confirmed_only  query   bool    false  "Solo datos confirmados (mínimo de respuestas y recientes, configurables)"
+// @Param        category        query   string  false  "Categorías separadas por coma: restaurant,cafe,hotel,museum,theater,library,shop,mall,hospital,pharmacy,park,transport,other"
+// @Success      200  {object}  models.PlaceListResult
+// @Failure      400  {object}  map[string]string
+// @Router       /places [get]
 func (h *PlaceHandler) GetAll(c *gin.Context) {
 	limit := limits.ClampInt(parseIntOrDefault(c.Query("limit"), limits.DefaultPlacesLimit),
 		limits.DefaultPlacesLimit, 1, limits.MaxPlacesLimit)
@@ -31,10 +47,16 @@ func (h *PlaceHandler) GetAll(c *gin.Context) {
 	if offset < 0 {
 		offset = 0
 	}
+	criteria, ferr := parseCriteriaFilter(c, "places.list")
+	if ferr != nil {
+		Respond(c, ferr)
+		return
+	}
 	filters := models.PlaceFilters{
-		Search: c.Query("search"),
-		Limit:  limit,
-		Offset: offset,
+		Search:   c.Query("search"),
+		Limit:    limit,
+		Offset:   offset,
+		Criteria: criteria,
 	}
 
 	result, err := h.service.GetAll(c.Request.Context(), filters)
@@ -54,6 +76,10 @@ func (h *PlaceHandler) GetAll(c *gin.Context) {
 // @Param        min_lng     query   number  true   "Longitud de la esquina inferior-izquierda"
 // @Param        max_lng     query   number  true   "Longitud de la esquina superior-derecha"
 // @Param        limit       query   int     false  "Máximo de resultados"  default(100)
+// @Param        criteria        query   string  false  "Criterios (claves) que deben estar en verde: 'a.b,c.d' = Y; 'a.b|c.d' = O dentro de un grupo"
+// @Param        include_partial query   bool    false  "Admite también criterios en amarillo (parciales)"
+// @Param        confirmed_only  query   bool    false  "Solo datos confirmados (mínimo de respuestas y recientes, configurables)"
+// @Param        category        query   string  false  "Categorías separadas por coma: restaurant,cafe,hotel,museum,theater,library,shop,mall,hospital,pharmacy,park,transport,other"
 // @Success      200  {object}  map[string][]models.PlaceMapItem
 // @Failure      400  {object}  map[string]string
 // @Failure      500  {object}  map[string]string
@@ -108,12 +134,18 @@ func (h *PlaceHandler) GetByBounds(c *gin.Context) {
 
 	limit := limits.ClampInt(parseIntOrDefault(c.Query("limit"), limits.DefaultMapLimit),
 		limits.DefaultMapLimit, 1, limits.MaxMapLimit)
+	criteria, ferr := parseCriteriaFilter(c, "places.map")
+	if ferr != nil {
+		Respond(c, ferr)
+		return
+	}
 	filters := models.BoundsFilter{
-		MinLat: minLat,
-		MaxLat: maxLat,
-		MinLng: minLng,
-		MaxLng: maxLng,
-		Limit:  limit,
+		MinLat:   minLat,
+		MaxLat:   maxLat,
+		MinLng:   minLng,
+		MaxLng:   maxLng,
+		Limit:    limit,
+		Criteria: criteria,
 	}
 
 	places, err := h.service.GetByBounds(c.Request.Context(), filters)
@@ -123,6 +155,22 @@ func (h *PlaceHandler) GetByBounds(c *gin.Context) {
 	response.OK(c, places)
 }
 
+// GetNearby godoc
+// @Summary      Lugares valorados cercanos (con filtros)
+// @Tags         places
+// @Produce      json
+// @Param        lat     query   number  true   "Latitud"
+// @Param        lng     query   number  true   "Longitud"
+// @Param        radius  query   number  false  "Radio en km"
+// @Param        limit   query   int     false  "Página"
+// @Param        offset  query   int     false  "Desplazamiento"
+// @Param        criteria        query   string  false  "Criterios (claves) que deben estar en verde: 'a.b,c.d' = Y; 'a.b|c.d' = O dentro de un grupo"
+// @Param        include_partial query   bool    false  "Admite también criterios en amarillo (parciales)"
+// @Param        confirmed_only  query   bool    false  "Solo datos confirmados (mínimo de respuestas y recientes, configurables)"
+// @Param        category        query   string  false  "Categorías separadas por coma: restaurant,cafe,hotel,museum,theater,library,shop,mall,hospital,pharmacy,park,transport,other"
+// @Success      200  {object}  map[string][]models.PlaceWithDistance
+// @Failure      400  {object}  map[string]string
+// @Router       /places/nearby [get]
 func (h *PlaceHandler) GetNearby(c *gin.Context) {
 	lat, errLat := parseStrictFloat(c, "lat")
 	if errLat != nil {
@@ -152,12 +200,19 @@ func (h *PlaceHandler) GetNearby(c *gin.Context) {
 	if offset < 0 {
 		offset = 0
 	}
+	criteria, ferr := parseCriteriaFilter(c, "places.nearby")
+	if ferr != nil {
+		Respond(c, ferr)
+		return
+	}
 	filters := models.NearbyFilter{
 		Lat:    lat,
 		Lng:    lng,
 		Radius: radius,
 		Limit:  limit,
 		Offset: offset,
+
+		Criteria: criteria,
 	}
 
 	places, err := h.service.GetNearby(c.Request.Context(), filters)
@@ -176,10 +231,16 @@ func (h *PlaceHandler) GetByID(c *gin.Context) {
 		return
 	}
 
-	detail, err := h.service.GetByID(c.Request.Context(), id)
+	viewerID, _ := middleware.UserID(c)
+	detail, err := h.service.GetByID(c.Request.Context(), id, viewerID)
 	if Respond(c, err) {
 		return
 	}
+	if viewerID > 0 {
+		// Respuesta personalizada (my_submission): jamas en cachés compartidas.
+		c.Header("Cache-Control", "private, no-store")
+	}
+	c.Writer.Header().Add("Vary", "Authorization")
 	response.OK(c, detail)
 }
 
@@ -192,6 +253,10 @@ func (h *PlaceHandler) GetByID(c *gin.Context) {
 // @Param        lat     query  number  false  "Latitud del usuario (opcional, anade distancia)"
 // @Param        lng     query  number  false  "Longitud del usuario (opcional, anade distancia)"
 // @Param        limit   query  int     false  "Maximo de resultados"  default(10)
+// @Param        criteria        query   string  false  "Criterios (claves) que deben estar en verde: 'a.b,c.d' = Y; 'a.b|c.d' = O dentro de un grupo. Solo se aplican a lugares locales con datos de accesibilidad"
+// @Param        include_partial query   bool    false  "Admite también criterios en amarillo (parciales)"
+// @Param        confirmed_only  query   bool    false  "Solo datos confirmados (mínimo de respuestas y recientes, configurables)"
+// @Param        category        query   string  false  "Categorías separadas por coma: restaurant,cafe,hotel,museum,theater,library,shop,mall,hospital,pharmacy,park,transport,other"
 // @Success      200  {object}  map[string][]models.PlaceSearchItem
 // @Failure      400  {object}  map[string]string
 // @Failure      500  {object}  map[string]string
@@ -245,11 +310,43 @@ func (h *PlaceHandler) Search(c *gin.Context) {
 		opts.Longitude = &lng
 	}
 
+	criteria, ferr := parseCriteriaFilter(c, "places.search")
+	if ferr != nil {
+		Respond(c, ferr)
+		return
+	}
+	opts.Criteria = criteria
+
 	items, err := h.service.Search(c.Request.Context(), opts)
 	if Respond(c, err) {
 		return
 	}
 	response.OK(c, items)
+}
+
+// SuggestFilters godoc
+// @Summary      Sugerencias para relajar filtros sin resultados
+// @Description  Devuelve alternativas ordenadas para relajar los filtros activos (incluir parciales, quitar confirmados, criterios o categorías). La lista no consulta lugares: el cliente la pide cuando una búsqueda filtrada vuelve vacía.
+// @Tags         places
+// @Produce      json
+// @Param        criteria        query   string  false  "Criterios (claves) que deben estar en verde: 'a.b,c.d' = Y; 'a.b|c.d' = O dentro de un grupo"
+// @Param        include_partial query   bool    false  "Admite también criterios en amarillo (parciales)"
+// @Param        confirmed_only  query   bool    false  "Solo datos confirmados (mínimo de respuestas y recientes, configurables)"
+// @Param        category        query   string  false  "Categorías separadas por coma"
+// @Success      200  {object}  map[string][]models.FilterSuggestion
+// @Failure      400  {object}  map[string]string
+// @Router       /places/filter-suggestions [get]
+func (h *PlaceHandler) SuggestFilters(c *gin.Context) {
+	criteria, ferr := parseCriteriaFilter(c, "places.filter_suggestions")
+	if ferr != nil {
+		Respond(c, ferr)
+		return
+	}
+	suggestions, err := h.service.SuggestFilters(c.Request.Context(), criteria)
+	if Respond(c, err) {
+		return
+	}
+	response.OK(c, suggestions)
 }
 
 // ImportFromCatalog godoc

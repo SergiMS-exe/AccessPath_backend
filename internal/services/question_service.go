@@ -108,7 +108,7 @@ func (s *pgQuestionService) Next(ctx context.Context, userID, placeID int64) (*m
 
 			// Excluir criterios con depends_on no satisfecho.
 			if crit.DependsOnCriterionID != nil {
-				if !s.existsPositive(*crit.DependsOnCriterionID, answered, stateByCrit) {
+				if !s.existsPositive(*crit.DependsOnCriterionID, answered, aggByCrit) {
 					continue
 				}
 			}
@@ -167,15 +167,23 @@ func (s *pgQuestionService) Next(ctx context.Context, userID, placeID int64) (*m
 	}, nil
 }
 
-// existsPositive indica si el criterio del que se depende tiene exists=true, ya
-// sea por respuesta propia del usuario o por consenso del lugar (estado no rojo
-// ni gris).
-func (s *pgQuestionService) existsPositive(depID int64, answered map[int64]models.AnsweredContribution, stateByCrit map[int64]models.AccessibilityState) bool {
-	if a, ok := answered[depID]; ok && a.ExistsFlag != nil && *a.ExistsFlag {
-		return true
+// existsPositive indica si el criterio del que se depende tiene exists=true.
+// Se basa en EXISTS, nunca en el color del semaforo: en
+// movilidad_interior.desnivel "Todo a un mismo nivel" es exists=false (y
+// favorable), por lo que no se pregunta por el ascensor; "escalones que no se
+// pueden salvar" es exists=true (y desfavorable), por lo que si se pregunta.
+// La respuesta propia manda; si no, decide el consenso del lugar entre las
+// respuestas con exists definido (>= consenso_no de ellas dicen que si).
+func (s *pgQuestionService) existsPositive(depID int64, answered map[int64]models.AnsweredContribution, aggByCrit map[int64]models.CriterionAggRow) bool {
+	if a, ok := answered[depID]; ok && a.ExistsFlag != nil {
+		return *a.ExistsFlag
 	}
-	st := stateByCrit[depID]
-	return st == models.StateGreen || st == models.StateYellow
+	row := aggByCrit[depID]
+	defined := row.NYes + row.NNo
+	if defined == 0 {
+		return false
+	}
+	return float64(row.NYes)/float64(defined) >= s.cfg.ConsensoNo
 }
 
 func intersects(tags []string, needs map[string]bool) bool {

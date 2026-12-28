@@ -38,45 +38,51 @@ func severity(s models.AccessibilityState) int {
 	}
 }
 
-// DeriveCriterion aplica las reglas de la seccion 3 a una fila de agregacion.
+// DeriveCriterion calcula el semaforo de un criterio sobre las respuestas
+// DEFINIDAS (favorable + parcial + desfavorable; "no lo se" no cuenta):
+//   - verde    si >= umbral_favorable (60 %) son favorables;
+//   - rojo     si >= umbral_desfavorable (60 %) son desfavorables;
+//   - amarillo en el resto;
+//   - gris     si no hay datos definidos.
+//
+// Conflict se marca cuando hay favorables y desfavorables y ninguno llega al
+// umbral. El resultado de cada respuesta lo fija el catalogo (answer_option.
+// outcome); aqui ya no se supone que "si" sea bueno.
 func (s *pgAccessibilityService) DeriveCriterion(row models.CriterionAggRow) models.CriterionScore {
 	t := s.cfg
-	defined := row.NYes + row.NNo
+	defined := row.NFavorable + row.NParcial + row.NDesfavorable
 
 	cs := models.CriterionScore{
-		CriterionID: row.CriterionID,
-		Key:         row.CriterionKey,
-		Prompt:      row.Prompt,
-		IsBlocking:  row.IsBlocking,
-		ProfileTags: row.ProfileTags,
-		NYes:        row.NYes,
-		NNo:         row.NNo,
-		NUnsure:     row.NUnsure,
-		QualityP50:  row.QualityP50,
-		Confidence:  s.confidence(row, defined),
+		CriterionID:   row.CriterionID,
+		Key:           row.CriterionKey,
+		Prompt:        row.Prompt,
+		IsBlocking:    row.IsBlocking,
+		ProfileTags:   row.ProfileTags,
+		NYes:          row.NYes,
+		NNo:           row.NNo,
+		NUnsure:       row.NUnsure,
+		QualityP50:    row.QualityP50,
+		NFavorable:    row.NFavorable,
+		NParcial:      row.NParcial,
+		NDesfavorable: row.NDesfavorable,
+		Confidence:    s.confidence(row, defined),
 	}
 
-	if defined < t.ConfidenceMin {
+	if defined == 0 || defined < t.ConfidenceMin {
 		cs.State = models.StateNoData
 		return cs
 	}
 
-	consenso := float64(row.NYes) / float64(defined)
+	fav := float64(row.NFavorable) / float64(defined)
+	des := float64(row.NDesfavorable) / float64(defined)
 	switch {
-	case consenso < t.ConsensoNo:
+	case fav >= t.UmbralFavorable:
+		cs.State = models.StateGreen
+	case des >= t.UmbralDesfavorable:
 		cs.State = models.StateRed
-	case consenso >= t.ConsensoSi:
-		// Solo verde con calidad buena confirmada. Existe pero pobre o sin
-		// calidad -> amarillo (nunca verde).
-		if row.QualityP50 != nil && *row.QualityP50 >= t.CalBuena {
-			cs.State = models.StateGreen
-		} else {
-			cs.State = models.StateYellow
-		}
 	default:
-		// Consenso intermedio: existe segun mayoria debil, marcado como conflicto.
 		cs.State = models.StateYellow
-		cs.Conflict = true
+		cs.Conflict = row.NFavorable > 0 && row.NDesfavorable > 0
 	}
 	return cs
 }
@@ -199,3 +205,7 @@ func (s *pgAccessibilityService) BuildPlaceAccessibility(rows []models.Criterion
 		OverallState: s.OverallState(dims),
 	}
 }
+
+// Thresholds expone los umbrales cargados (los usan los filtros SQL para que
+// coincidan con DeriveCriterion).
+func (s *pgAccessibilityService) Thresholds() *config.AccessibilityThresholds { return s.cfg }

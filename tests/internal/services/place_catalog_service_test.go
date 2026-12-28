@@ -38,7 +38,7 @@ func TestPlaceService_Search_UsesCatalogAndLocal(t *testing.T) {
 			}}, nil
 		},
 	}
-	d.repo.SearchVerifiedFn = func(_ context.Context, _ string, _ int) ([]models.Place, error) {
+	d.repo.SearchVerifiedFn = func(_ context.Context, _ string, _ int, _ *models.CriteriaFilter) ([]models.Place, error) {
 		return []models.Place{{
 			ID:               7,
 			Name:             "Bar Propio",
@@ -76,7 +76,7 @@ func TestPlaceService_Search_DedupesLocalCopyOfCatalogItem(t *testing.T) {
 			}}, nil
 		},
 	}
-	d.repo.SearchVerifiedFn = func(_ context.Context, _ string, _ int) ([]models.Place, error) {
+	d.repo.SearchVerifiedFn = func(_ context.Context, _ string, _ int, _ *models.CriteriaFilter) ([]models.Place, error) {
 		return []models.Place{{
 			ID: 9, Name: "Cafeteria Eclipse", Source: "overture", ExternalID: strPtr("gers-1"),
 			Latitude: 43.4021, Longitude: -5.804946,
@@ -103,6 +103,187 @@ func TestPlaceService_Search_CatalogErrorIs500(t *testing.T) {
 	var ae *apperr.AppError
 	require.True(t, errors.As(err, &ae))
 	assert.Equal(t, http.StatusInternalServerError, ae.HTTPStatus)
+}
+
+func TestPlaceService_Search_AppliesCriteriaFilterToLocalAndSkipsCatalog(t *testing.T) {
+	d := newPlaceDeps()
+	catalogCalled := false
+	d.catalog = &fakes.CatalogProvider{
+		SearchFn: func(_ context.Context, _ string, _ int) ([]catalog.Item, error) {
+			catalogCalled = true
+			return nil, nil
+		},
+	}
+	var gotCriteria *models.CriteriaFilter
+	d.repo.SearchVerifiedFn = func(_ context.Context, query string, limit int, criteria *models.CriteriaFilter) ([]models.Place, error) {
+		assert.Equal(t, "eclipse", query)
+		assert.Equal(t, 7, limit)
+		gotCriteria = criteria
+		return []models.Place{{
+			ID: 7, Name: "Cafeteria Eclipse", Category: "cafe",
+			Source: "community", ModerationStatus: "verified",
+		}}, nil
+	}
+	svc := newPlaceService(d, 0)
+
+	got, err := svc.Search(context.Background(), models.SearchOptions{
+		Query: "eclipse", Limit: 7,
+		Criteria: &models.CriteriaFilter{
+			Groups:         [][]string{{"acceso.entrada"}},
+			IncludePartial: true,
+			ConfirmedOnly:  true,
+			Categories:     []string{"cafe"},
+		},
+	})
+	require.NoError(t, err)
+	assert.False(t, catalogCalled, "el catalogo no tiene datos de accesibilidad: no se consulta con filtros por criterio")
+	require.NotNil(t, gotCriteria)
+	assert.Equal(t, [][]string{{"acceso.entrada"}}, gotCriteria.Groups)
+	assert.Equal(t, []string{"cafe"}, gotCriteria.Categories)
+	assert.True(t, gotCriteria.IncludePartial)
+	assert.True(t, gotCriteria.ConfirmedOnly)
+	assert.Equal(t, 60, gotCriteria.FavorablePct, "el servicio rellena umbrales aunque el filtro llegue del handler")
+	assert.Equal(t, 60, gotCriteria.DesfavorablePct)
+	require.Len(t, got, 1)
+	assert.Equal(t, "7", got[0].PlaceID)
+	require.NotNil(t, got[0].Category)
+	assert.Equal(t, "cafe", *got[0].Category)
+	require.NotNil(t, got[0].LocalPlaceID)
+	assert.Equal(t, int64(7), *got[0].LocalPlaceID)
+}
+
+func TestPlaceService_Search_CategoryOnlyUsesCatalogCategoryFilter(t *testing.T) {
+	d := newPlaceDeps()
+	d.catalog = &fakes.CatalogProvider{
+		SearchFn: func(_ context.Context, _ string, _ int) ([]catalog.Item, error) {
+			return nil, errors.New("no debe usarse Search sin categorias")
+		},
+		SearchWithCategoriesFn: func(_ context.Context, query string, limit int, categories []string) ([]catalog.Item, error) {
+			assert.Equal(t, "eclipse", query)
+			assert.Equal(t, 5, limit)
+			assert.Equal(t, []string{"cafe"}, categories)
+			return []catalog.Item{{
+				Source: "overture", ExternalID: "gers-1", Name: "Cafeteria Eclipse",
+				Latitude: 43.4, Longitude: -5.8, Category: strPtr("coffee_shop"),
+			}}, nil
+		},
+	}
+	var gotCriteria *models.CriteriaFilter
+	d.repo.SearchVerifiedFn = func(_ context.Context, _ string, _ int, criteria *models.CriteriaFilter) ([]models.Place, error) {
+		gotCriteria = criteria
+		return nil, nil
+	}
+	svc := newPlaceService(d, 0)
+
+	got, err := svc.Search(context.Background(), models.SearchOptions{
+		Query: "eclipse", Limit: 5,
+		Criteria: &models.CriteriaFilter{Categories: []string{"cafe"}},
+	})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.NotNil(t, got[0].Category)
+	assert.Equal(t, "cafe", *got[0].Category, "la categoria del catalogo se normaliza")
+	require.NotNil(t, gotCriteria)
+	assert.Empty(t, gotCriteria.Groups)
+	assert.Equal(t, []string{"cafe"}, gotCriteria.Categories)
+}
+
+func TestPlaceService_Search_CategoryOnlyFallsBackToGoFilter(t *testing.T) {
+	items := []catalog.Item{
+		{Source: "overture", ExternalID: "cafe-1", Name: "Cafe Uno", Category: strPtr("coffee_shop")},
+		{Source: "overture", ExternalID: "bar-1", Name: "Bar Dos", Category: strPtr("bar")},
+	}
+	repo := &fakes.RepoPlace{
+		SearchVerifiedFn: func(_ context.Context, _ string, _ int, criteria *models.CriteriaFilter) ([]models.Place, error) {
+			assert.Equal(t, []string{"cafe"}, criteria.Categories)
+			return nil, nil
+		},
+	}
+	svc := services.NewPlaceService(repo, services.NewAccessibilityService(defaultThresholds()),
+		&fakes.SvcSubmission{}, plainCatalog{items: items}, nil)
+
+	got, err := svc.Search(context.Background(), models.SearchOptions{
+		Query:    "cafe",
+		Criteria: &models.CriteriaFilter{Categories: []string{"cafe"}},
+	})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "cafe-1", got[0].ExternalID)
+	require.NotNil(t, got[0].Category)
+	assert.Equal(t, "cafe", *got[0].Category)
+}
+
+func TestPlaceService_Search_RejectsInvalidFilterBeforeQuerying(t *testing.T) {
+	d := newPlaceDeps()
+	d.catalog = &fakes.CatalogProvider{
+		SearchFn: func(_ context.Context, _ string, _ int) ([]catalog.Item, error) {
+			return nil, errors.New("no debe consultarse el catalogo")
+		},
+	}
+	d.repo.SearchVerifiedFn = func(_ context.Context, _ string, _ int, _ *models.CriteriaFilter) ([]models.Place, error) {
+		return nil, errors.New("no debe consultarse la base")
+	}
+	svc := newPlaceService(d, 0)
+
+	_, err := svc.Search(context.Background(), models.SearchOptions{
+		Query:    "cafe",
+		Criteria: &models.CriteriaFilter{Categories: []string{"nave_espacial"}},
+	})
+	require.Error(t, err)
+	var ae *apperr.AppError
+	require.True(t, errors.As(err, &ae))
+	assert.Equal(t, http.StatusBadRequest, ae.HTTPStatus)
+	assert.Equal(t, "places.invalid_filter", ae.Code)
+}
+
+func TestPlaceService_Search_RejectsUnknownCriterionKey(t *testing.T) {
+	repo := &criterionKeyRepo{
+		RepoPlace: &fakes.RepoPlace{},
+		keys:      []string{"acceso.entrada"},
+	}
+	svc := services.NewPlaceService(repo, services.NewAccessibilityService(defaultThresholds()),
+		&fakes.SvcSubmission{}, &fakes.CatalogProvider{}, nil)
+
+	_, err := svc.Search(context.Background(), models.SearchOptions{
+		Query:    "cafe",
+		Criteria: &models.CriteriaFilter{Groups: [][]string{{"no.existe"}}},
+	})
+	require.Error(t, err)
+	var ae *apperr.AppError
+	require.True(t, errors.As(err, &ae))
+	assert.Equal(t, http.StatusBadRequest, ae.HTTPStatus)
+	assert.Equal(t, "places.invalid_filter", ae.Code)
+	assert.Contains(t, ae.UserMessage, "Criterio desconocido")
+}
+
+// plainCatalog implementa catalog.Provider sin CategorySearcher para ejercitar
+// el filtrado en Go.
+type plainCatalog struct {
+	items []catalog.Item
+}
+
+func (p plainCatalog) Source() string { return "overture" }
+
+func (p plainCatalog) Search(context.Context, string, int) ([]catalog.Item, error) {
+	return p.items, nil
+}
+
+func (p plainCatalog) Details(context.Context, string, string) (*catalog.Item, error) {
+	return nil, catalog.ErrNotFound
+}
+
+func (p plainCatalog) Nearby(context.Context, float64, float64, float64, string) ([]catalog.Item, error) {
+	return nil, nil
+}
+
+// criterionKeyRepo anade ActiveCriterionKeys opcional al fake de repositorio.
+type criterionKeyRepo struct {
+	*fakes.RepoPlace
+	keys []string
+}
+
+func (r *criterionKeyRepo) ActiveCriterionKeys(context.Context) ([]string, error) {
+	return r.keys, nil
 }
 
 // --- ImportFromCatalog -----------------------------------------------------

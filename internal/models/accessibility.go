@@ -39,7 +39,11 @@ type CriterionScore struct {
 	NNo         int                `json:"n_no"`
 	NUnsure     int                `json:"n_unsure"`
 	QualityP50  *float64           `json:"quality_p50,omitempty"`
-	Confidence  Confidence         `json:"confidence"`
+	// Recuentos por resultado (campos nuevos; n_yes/n_no se mantienen).
+	NFavorable    int        `json:"n_favorable"`
+	NParcial      int        `json:"n_parcial"`
+	NDesfavorable int        `json:"n_desfavorable"`
+	Confidence    Confidence `json:"confidence"`
 }
 
 // DimensionScore es el rollup (NO media) de una dimension y su desglose.
@@ -78,6 +82,9 @@ type CriterionAggRow struct {
 	QualityP50         *float64   `db:"quality_p50"`
 	NPhotos            int        `db:"n_photos"`
 	LastContributionAt *time.Time `db:"last_contribution_at"`
+	NFavorable         int        `db:"n_favorable"`
+	NParcial           int        `db:"n_parcial"`
+	NDesfavorable      int        `db:"n_desfavorable"`
 }
 
 // PlaceMapItem es el resumen por lugar para GET /places/map: place + estado por

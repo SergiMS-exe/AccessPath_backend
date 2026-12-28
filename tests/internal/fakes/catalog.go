@@ -10,10 +10,11 @@ import (
 
 // CatalogProvider es un stub de catalog.Provider.
 type CatalogProvider struct {
-	SourceFn  func() string
-	SearchFn  func(ctx context.Context, query string, limit int) ([]catalog.Item, error)
-	DetailsFn func(ctx context.Context, source, externalID string) (*catalog.Item, error)
-	NearbyFn  func(ctx context.Context, lat, lng, radiusMeters float64, name string) ([]catalog.Item, error)
+	SourceFn               func() string
+	SearchFn               func(ctx context.Context, query string, limit int) ([]catalog.Item, error)
+	SearchWithCategoriesFn func(ctx context.Context, query string, limit int, categories []string) ([]catalog.Item, error)
+	DetailsFn              func(ctx context.Context, source, externalID string) (*catalog.Item, error)
+	NearbyFn               func(ctx context.Context, lat, lng, radiusMeters float64, name string) ([]catalog.Item, error)
 }
 
 func (f *CatalogProvider) Source() string {
@@ -28,6 +29,27 @@ func (f *CatalogProvider) Search(ctx context.Context, query string, limit int) (
 		return f.SearchFn(ctx, query, limit)
 	}
 	return nil, errors.New("CatalogProvider.Search not stubbed")
+}
+
+func (f *CatalogProvider) SearchWithCategories(ctx context.Context, query string, limit int, categories []string) ([]catalog.Item, error) {
+	if f.SearchWithCategoriesFn != nil {
+		return f.SearchWithCategoriesFn(ctx, query, limit, categories)
+	}
+	items, err := f.Search(ctx, query, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]catalog.Item, 0, len(items))
+	for _, it := range items {
+		cat := ""
+		if it.Category != nil {
+			cat = *it.Category
+		}
+		if catalog.MatchesCategory(cat, categories) {
+			out = append(out, it)
+		}
+	}
+	return out, nil
 }
 
 func (f *CatalogProvider) Details(ctx context.Context, source, externalID string) (*catalog.Item, error) {
