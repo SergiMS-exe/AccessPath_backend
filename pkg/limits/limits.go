@@ -43,6 +43,22 @@ const (
 	RateLimitSearchPerSecond    = 10
 	RateLimitResolveLinkPerHour = 10
 	RateLimitCommunityPerDay    = 5
+
+	// Auth adicional.
+	RateLimitSignupPerHour         = 5
+	RateLimitForgotPerHour         = 5
+	RateLimitResetPerHour          = 10
+	RateLimitVerifyPerHour         = 20
+	RateLimitLogoutPerMinute       = 30
+	RateLimitChangePasswordPerHour = 10
+	RateLimitResendVerifyPerHour   = 5
+
+	// Contenido (por usuario autenticado).
+	RateLimitContributionPerMinute = 60
+	RateLimitSubmissionPerHour     = 30
+	RateLimitPlaceCreatePerDay     = 10
+	RateLimitFromCatalogPerHour    = 30
+	RateLimitReportPerHour         = 30
 )
 
 // ClampInt acota v al rango [min, max]; si v < min devuelve fallback cuando

@@ -26,6 +26,7 @@ NC := $$(printf '\033[0m')
 ROOT := $(CURDIR)
 ENV_FILE := $(ROOT)/.env
 COMPOSE_FILE := $(ROOT)/docker-compose.yml
+COMPOSE_DEV_FILE := $(ROOT)/docker-compose.dev.yml
 COMPOSE := $(shell docker compose version >/dev/null 2>&1 && echo "docker compose" || echo "docker-compose")
 
 # .env local (gitignored) para migrate/seed; la app ademas lo carga con godotenv.
@@ -139,31 +140,25 @@ deps: ## go mod download + tidy
 env: ## Crear .env local desde .env.example
 	@if [ ! -f "$(ENV_FILE)" ]; then \
 	  cp .env.example "$(ENV_FILE)"; \
-	  sed -i \
-	    -e 's#^DATABASE_URL=.*#DATABASE_URL=postgres://accesspath:cambia-esto@localhost:5432/accesspath_db?sslmode=disable#' \
-	    -e 's#^REDIS_URL=.*#REDIS_URL=redis://localhost:6379#' \
-	    -e 's#^MINIO_ENDPOINT=.*#MINIO_ENDPOINT=localhost:9000#' \
-	    "$(ENV_FILE)"; \
 	  echo "$(GREEN).env creado$(NC) (revisa JWT_SECRET y credenciales)."; \
 	else echo "  .env ya existe."; fi
 
-_ensure-migrate:
-	@command -v migrate >/dev/null 2>&1 || go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
-
-migrate-up: _ensure-migrate ## Aplicar migraciones
+# Mecanismo unico de migraciones: el mismo codigo que ejecuta la API al
+# arrancar (go run ./cmd/migrate). Sirve en bases nuevas y existentes.
+migrate-up: ## Aplicar migraciones
 	$(call nix_reexec)
 	@test -n "$(DATABASE_URL)" || { echo "$(RED)DATABASE_URL vacio$(NC): crea .env (make env) o exportalo."; exit 1; }
-	@migrate -path db/migrations -database "$(DATABASE_URL)" up
+	@go run ./cmd/migrate up
 
-migrate-down: _ensure-migrate ## Revertir la ultima migracion
+migrate-down: ## Revertir la ultima migracion
 	$(call nix_reexec)
 	@test -n "$(DATABASE_URL)" || { echo "$(RED)DATABASE_URL vacio$(NC): crea .env (make env) o exportalo."; exit 1; }
-	@migrate -path db/migrations -database "$(DATABASE_URL)" down 1
+	@go run ./cmd/migrate down 1
 
-seed: ## Cargar db/dml.sql
+seed: ## Cargar el seed idempotente (db/dml.sql)
 	$(call nix_reexec)
 	@test -n "$(DATABASE_URL)" || { echo "$(RED)DATABASE_URL vacio$(NC): crea .env (make env) o exportalo."; exit 1; }
-	@psql "$(DATABASE_URL)" -f db/dml.sql
+	@go run ./cmd/migrate seed
 
 setup-db: migrate-up seed ## migrate-up + seed
 
@@ -185,19 +180,19 @@ db-up: env ## Levantar postgres, redis y minio
 	fi
 	@docker network create proxy >/dev/null 2>&1 || true
 	@echo "$(BLUE)Levantando PostgreSQL y Redis...$(NC)"
-	@$(COMPOSE) -f "$(COMPOSE_FILE)" up -d --wait postgres redis
+	@$(COMPOSE) -f "$(COMPOSE_FILE)" -f "$(COMPOSE_DEV_FILE)" up -d --wait postgres redis
 	@echo "$(BLUE)Levantando MinIO...$(NC)"
-	@$(COMPOSE) -f "$(COMPOSE_FILE)" up -d minio
+	@$(COMPOSE) -f "$(COMPOSE_FILE)" -f "$(COMPOSE_DEV_FILE)" up -d minio minio-init
 	@printf "  esperando a MinIO"; \
 	for i in $$(seq 1 30); do \
 	  if curl -fsS http://localhost:9000/minio/health/live >/dev/null 2>&1; then break; fi; \
 	  printf "."; sleep 1; \
 	done; echo " ok"
-	@echo "$(GREEN)Listo.$(NC) PostgreSQL :5432, Redis :6379, MinIO :9000 (consola :9001)."
+	@echo "$(GREEN)Listo.$(NC) PostgreSQL :5432, Redis :6379, MinIO :9000 (consola :9001), solo en 127.0.0.1."
 
 db-down: ## Parar contenedores
 	@command -v docker >/dev/null 2>&1 || { echo "$(RED)Docker no esta instalado.$(NC)"; exit 1; }
-	@$(COMPOSE) -f "$(COMPOSE_FILE)" stop postgres redis minio 2>/dev/null || true
+	@$(COMPOSE) -f "$(COMPOSE_FILE)" -f "$(COMPOSE_DEV_FILE)" stop postgres redis minio 2>/dev/null || true
 	@echo "$(GREEN)Contenedores parados.$(NC)"
 
 db-reset: ## Parar y borrar volumenes

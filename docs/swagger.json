@@ -11,6 +11,368 @@
     "host": "localhost:8080",
     "basePath": "/api/v1",
     "paths": {
+        "/auth/forgot-password": {
+            "post": {
+                "description": "Responde siempre 202 con el mismo texto. Si la cuenta existe se envía un enlace de un solo uso que caduca en 1 hora.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Recuperar contraseña por email",
+                "parameters": [
+                    {
+                        "description": "Email",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.ForgotPasswordRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/models.MessageResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/login": {
+            "post": {
+                "description": "Devuelve access token (1 h) y refresh token opaco (30 días, rotatorio). Limitado por IP y por cuenta (429 con Retry-After).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Iniciar sesión",
+                "parameters": [
+                    {
+                        "description": "Credenciales",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.LoginRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.LoginResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/logout": {
+            "post": {
+                "description": "Revoca la sesión del refresh token. Idempotente.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Cerrar sesión",
+                "parameters": [
+                    {
+                        "description": "Refresh token",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.LogoutRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/auth/logout-all": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Cerrar todas las sesiones",
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/refresh": {
+            "post": {
+                "description": "Canjea el refresh token por un par nuevo (rotación). Reutilizar un token ya rotado revoca la sesión entera. Acepta una sola vez los refresh tokens JWT antiguos. Tolera refrescos simultáneos legítimos.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Renovar sesión",
+                "parameters": [
+                    {
+                        "description": "Refresh token",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.RefreshRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.TokenPair"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/register": {
+            "post": {
+                "description": "Mantiene el contrato antiguo (201 + tokens; 400 si el email existe) para apps ya instaladas. Se puede desactivar con LEGACY_REGISTER_ENABLED=false. Usar POST /auth/signup.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Alta heredada (deprecada)",
+                "deprecated": true,
+                "parameters": [
+                    {
+                        "description": "Email, contraseña (mínimo 10) y alias opcional",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.CreateUserRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/models.LoginResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/reset-password": {
+            "post": {
+                "description": "Token de un solo uso. Revoca todas las sesiones.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Fijar nueva contraseña con el token del correo",
+                "parameters": [
+                    {
+                        "description": "Token y nueva contraseña (mínimo 10)",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.ResetPasswordRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/signup": {
+            "post": {
+                "description": "Crea la cuenta (contraseña mínima de 10 caracteres) y responde siempre 202 con el mismo texto, exista o no el email. Después hay que iniciar sesión con POST /auth/login.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Alta con respuesta neutra",
+                "parameters": [
+                    {
+                        "description": "Datos de alta",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.SignupRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/models.MessageResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/verify-email": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Verificar el email",
+                "parameters": [
+                    {
+                        "description": "Token del correo",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.VerifyEmailRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/contributions": {
             "post": {
                 "security": [
@@ -125,6 +487,359 @@
                 }
             }
         },
+        "/me": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "me"
+                ],
+                "summary": "Cuenta del usuario autenticado",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.User"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/me/account": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Exige la contraseña. Elimina o anonimiza email, perfil, sesiones, guardados, comentarios y fotos (incluidos los ficheros de MinIO). Las respuestas de accesibilidad se conservan anonimizadas.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "me"
+                ],
+                "summary": "Eliminar mi cuenta",
+                "parameters": [
+                    {
+                        "description": "Contraseña",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.DeleteAccountRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/me/alias": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "me"
+                ],
+                "summary": "Cambiar mi alias",
+                "parameters": [
+                    {
+                        "description": "Alias",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.AliasRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/me/blocks": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "me"
+                ],
+                "summary": "Mis usuarios bloqueados",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/models.BlockedUser"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "No se revela el identificador del usuario: se indica la valoración.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "me"
+                ],
+                "summary": "Bloquear al autor de una valoración",
+                "parameters": [
+                    {
+                        "description": "Valoración",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.BlockRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/me/blocks/{userId}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "me"
+                ],
+                "summary": "Desbloquear a un usuario",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID del usuario bloqueado (de GET /me/blocks)",
+                        "name": "userId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/me/export": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "me"
+                ],
+                "summary": "Exportar mis datos (JSON)",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/repositories.AccountExport"
+                        }
+                    }
+                }
+            }
+        },
+        "/me/fit": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "place_ids=1,2,3 (máximo 100). Los identificadores de lugar no revelan necesidades; estas las lee el servidor.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "fit"
+                ],
+                "summary": "Apto para mí: resultados para varias fichas (listas y mapa)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "IDs de lugar separados por coma",
+                        "name": "place_ids",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/models.FitResult"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/me/password": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Exige la contraseña actual, revoca todas las sesiones y devuelve una sesión nueva para el dispositivo actual.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "me"
+                ],
+                "summary": "Cambiar contraseña",
+                "parameters": [
+                    {
+                        "description": "Contraseñas",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.ChangePasswordRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.TokenPair"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/me/places/{id}/fit": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Resultado personalizado (Encaja contigo / Con reservas / No encaja / Faltan datos) con motivos. Requiere consentimiento vigente; si no, available=false. Cache-Control: no-store.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "fit"
+                ],
+                "summary": "Apto para mí: resultado para un lugar",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID del lugar",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/models.FitResult"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/me/profile": {
             "get": {
                 "security": [
@@ -203,6 +918,79 @@
                     "profile"
                 ],
                 "summary": "Borrar perfil funcional",
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/me/profile/priorities": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "fit"
+                ],
+                "summary": "Prioridades por criterio (imprescindible / preferible / no me afecta)",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/models.PrioritiesResponse"
+                            }
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "fit"
+                ],
+                "summary": "Cambiar la prioridad de un criterio",
+                "parameters": [
+                    {
+                        "description": "Prioridad",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.SetPriorityRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            },
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "fit"
+                ],
+                "summary": "Restablecer las prioridades a las de serie",
                 "responses": {
                     "204": {
                         "description": "No Content"
@@ -373,6 +1161,282 @@
                 }
             }
         },
+        "/me/verify-email/resend": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "me"
+                ],
+                "summary": "Reenviar el correo de verificación",
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/models.MessageResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/moderation/log": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "moderation"
+                ],
+                "summary": "Registro de decisiones de moderación",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/models.ModerationActionView"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/moderation/places": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "moderation"
+                ],
+                "summary": "Lugares pendientes de verificar",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/models.PendingPlace"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/moderation/places/{id}/decision": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "moderation"
+                ],
+                "summary": "Verificar o rechazar un lugar pendiente",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID del lugar",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Decisión",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.PlaceDecisionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/moderation/reports": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "moderation"
+                ],
+                "summary": "Cola de denuncias",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "open",
+                        "description": "open|resolved|dismissed",
+                        "name": "status",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/models.ReportView"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/moderation/reports/{id}/resolve": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "moderation"
+                ],
+                "summary": "Resolver una denuncia (ocultar o descartar)",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "ID de la denuncia",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Acción",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.ResolveReportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/places": {
+            "get": {
+                "description": "Los filtros se aplican en SQL antes de paginar: total, limit y offset son correctos.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "places"
+                ],
+                "summary": "Lista de lugares (paginada, con filtros)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Texto",
+                        "name": "search",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 20,
+                        "description": "Página",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 0,
+                        "description": "Desplazamiento",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Criterios (claves) que deben estar en verde: 'a.b,c.d' = Y; 'a.b|c.d' = O dentro de un grupo",
+                        "name": "criteria",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Admite también criterios en amarillo (parciales)",
+                        "name": "include_partial",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Solo datos confirmados (mínimo de respuestas y recientes, configurables)",
+                        "name": "confirmed_only",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Categorías separadas por coma: restaurant,cafe,hotel,museum,theater,library,shop,mall,hospital,pharmacy,park,transport,other",
+                        "name": "category",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/models.PlaceListResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/places/community": {
             "post": {
                 "description": "Crea el sitio que el usuario no encontro en el catalogo. Nace con moderation_status=pending: no aparece en el mapa ni en el buscador hasta que se verifica. Si ya existe un lugar parecido a menos de 50 m devuelve el existente con 200.",
@@ -427,6 +1491,67 @@
                     },
                     "401": {
                         "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/places/filter-suggestions": {
+            "get": {
+                "description": "Devuelve alternativas ordenadas para relajar los filtros activos (incluir parciales, quitar confirmados, criterios o categorías). La lista no consulta lugares: el cliente la pide cuando una búsqueda filtrada vuelve vacía.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "places"
+                ],
+                "summary": "Sugerencias para relajar filtros sin resultados",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Criterios (claves) que deben estar en verde: 'a.b,c.d' = Y; 'a.b|c.d' = O dentro de un grupo",
+                        "name": "criteria",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Admite también criterios en amarillo (parciales)",
+                        "name": "include_partial",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Solo datos confirmados (mínimo de respuestas y recientes, configurables)",
+                        "name": "confirmed_only",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Categorías separadas por coma",
+                        "name": "category",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/models.FilterSuggestion"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -546,6 +1671,30 @@
                         "description": "Máximo de resultados",
                         "name": "limit",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Criterios (claves) que deben estar en verde: 'a.b,c.d' = Y; 'a.b|c.d' = O dentro de un grupo",
+                        "name": "criteria",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Admite también criterios en amarillo (parciales)",
+                        "name": "include_partial",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Solo datos confirmados (mínimo de respuestas y recientes, configurables)",
+                        "name": "confirmed_only",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Categorías separadas por coma: restaurant,cafe,hotel,museum,theater,library,shop,mall,hospital,pharmacy,park,transport,other",
+                        "name": "category",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -572,6 +1721,98 @@
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/places/nearby": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "places"
+                ],
+                "summary": "Lugares valorados cercanos (con filtros)",
+                "parameters": [
+                    {
+                        "type": "number",
+                        "description": "Latitud",
+                        "name": "lat",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "number",
+                        "description": "Longitud",
+                        "name": "lng",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "number",
+                        "description": "Radio en km",
+                        "name": "radius",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Página",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Desplazamiento",
+                        "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Criterios (claves) que deben estar en verde: 'a.b,c.d' = Y; 'a.b|c.d' = O dentro de un grupo",
+                        "name": "criteria",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Admite también criterios en amarillo (parciales)",
+                        "name": "include_partial",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Solo datos confirmados (mínimo de respuestas y recientes, configurables)",
+                        "name": "confirmed_only",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Categorías separadas por coma: restaurant,cafe,hotel,museum,theater,library,shop,mall,hospital,pharmacy,park,transport,other",
+                        "name": "category",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/models.PlaceWithDistance"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -673,6 +1914,30 @@
                         "description": "Maximo de resultados",
                         "name": "limit",
                         "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Criterios (claves) que deben estar en verde: 'a.b,c.d' = Y; 'a.b|c.d' = O dentro de un grupo. Solo se aplican a lugares locales con datos de accesibilidad",
+                        "name": "criteria",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Admite también criterios en amarillo (parciales)",
+                        "name": "include_partial",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Solo datos confirmados (mínimo de respuestas y recientes, configurables)",
+                        "name": "confirmed_only",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Categorías separadas por coma: restaurant,cafe,hotel,museum,theater,library,shop,mall,hospital,pharmacy,park,transport,other",
+                        "name": "category",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -703,6 +1968,46 @@
                             "type": "object",
                             "additionalProperties": {
                                 "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/places/sitemap": {
+            "get": {
+                "description": "Solo lugares verificados con datos reales de accesibilidad. Pensado para generar sitemap.xml.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "places"
+                ],
+                "summary": "Lugares indexables (sitemap)",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Máximo (por defecto 1000, máx. 5000)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Desplazamiento",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "array",
+                                "items": {
+                                    "$ref": "#/definitions/repositories.SitemapEntry"
+                                }
                             }
                         }
                     }
@@ -781,6 +2086,38 @@
                 }
             }
         },
+        "/reports": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "reports"
+                ],
+                "summary": "Denunciar un comentario, foto o lugar",
+                "parameters": [
+                    {
+                        "description": "Denuncia",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/models.ReportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted"
+                    }
+                }
+            }
+        },
         "/submissions": {
             "put": {
                 "security": [
@@ -840,6 +2177,34 @@
                 "StateNoData"
             ]
         },
+        "models.AliasRequest": {
+            "type": "object",
+            "required": [
+                "alias"
+            ],
+            "properties": {
+                "alias": {
+                    "type": "string",
+                    "maxLength": 40,
+                    "minLength": 3
+                }
+            }
+        },
+        "models.AnswerInput": {
+            "type": "object",
+            "required": [
+                "answer_option_id",
+                "criterion_id"
+            ],
+            "properties": {
+                "answer_option_id": {
+                    "type": "integer"
+                },
+                "criterion_id": {
+                    "type": "integer"
+                }
+            }
+        },
         "models.AnswerOption": {
             "type": "object",
             "properties": {
@@ -858,11 +2223,40 @@
                 "label": {
                     "type": "string"
                 },
+                "outcome": {
+                    "description": "Outcome: favorable | parcial | desfavorable | sin_dato. Campo nuevo y\nopcional para los clientes antiguos.",
+                    "type": "string"
+                },
                 "quality_value": {
                     "type": "integer"
                 },
                 "sort_order": {
                     "type": "integer"
+                }
+            }
+        },
+        "models.BlockRequest": {
+            "type": "object",
+            "required": [
+                "submission_id"
+            ],
+            "properties": {
+                "submission_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "models.BlockedUser": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "user_id": {
+                    "type": "integer"
+                },
+                "username": {
+                    "type": "string"
                 }
             }
         },
@@ -928,6 +2322,24 @@
                 }
             }
         },
+        "models.ChangePasswordRequest": {
+            "type": "object",
+            "required": [
+                "current_password",
+                "new_password"
+            ],
+            "properties": {
+                "current_password": {
+                    "type": "string",
+                    "maxLength": 72
+                },
+                "new_password": {
+                    "type": "string",
+                    "maxLength": 72,
+                    "minLength": 10
+                }
+            }
+        },
         "models.Confidence": {
             "type": "object",
             "properties": {
@@ -985,8 +2397,6 @@
         "models.CreateCommunityPlaceRequest": {
             "type": "object",
             "required": [
-                "latitude",
-                "longitude",
                 "name"
             ],
             "properties": {
@@ -1013,6 +2423,29 @@
                 },
                 "source_url": {
                     "type": "string"
+                }
+            }
+        },
+        "models.CreateUserRequest": {
+            "type": "object",
+            "required": [
+                "email",
+                "password"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "password": {
+                    "type": "string",
+                    "maxLength": 72,
+                    "minLength": 10
+                },
+                "username": {
+                    "description": "Username es opcional: si llega vacio se genera a partir del email en el\nservicio para no obligar al usuario a inventar uno.",
+                    "type": "string",
+                    "maxLength": 100
                 }
             }
         },
@@ -1128,7 +2561,17 @@
                 "key": {
                     "type": "string"
                 },
+                "n_desfavorable": {
+                    "type": "integer"
+                },
+                "n_favorable": {
+                    "description": "Recuentos por resultado (campos nuevos; n_yes/n_no se mantienen).",
+                    "type": "integer"
+                },
                 "n_no": {
+                    "type": "integer"
+                },
+                "n_parcial": {
                     "type": "integer"
                 },
                 "n_unsure": {
@@ -1151,6 +2594,18 @@
                 },
                 "state": {
                     "$ref": "#/definitions/models.AccessibilityState"
+                }
+            }
+        },
+        "models.DeleteAccountRequest": {
+            "type": "object",
+            "required": [
+                "password"
+            ],
+            "properties": {
+                "password": {
+                    "type": "string",
+                    "maxLength": 72
                 }
             }
         },
@@ -1212,6 +2667,119 @@
                 }
             }
         },
+        "models.FilterSuggestion": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "category": {
+                    "type": "string"
+                },
+                "criterion_key": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.FitItem": {
+            "type": "object",
+            "properties": {
+                "criterion_key": {
+                    "type": "string"
+                },
+                "level": {
+                    "description": "imprescindible | preferible",
+                    "type": "string"
+                },
+                "n_defined": {
+                    "type": "integer"
+                },
+                "prompt": {
+                    "type": "string"
+                },
+                "state": {
+                    "$ref": "#/definitions/models.AccessibilityState"
+                }
+            }
+        },
+        "models.FitResult": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "description": "Available es false si no hay consentimiento vigente o perfil.",
+                    "type": "boolean"
+                },
+                "confirmations": {
+                    "description": "Confirmations es el mayor numero de respuestas definidas entre los\ncriterios considerados; LastDataAt, la fecha del dato mas reciente.",
+                    "type": "integer"
+                },
+                "disclaimer": {
+                    "type": "string"
+                },
+                "failed": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.FitItem"
+                    }
+                },
+                "label": {
+                    "type": "string"
+                },
+                "last_data_at": {
+                    "type": "string"
+                },
+                "met": {
+                    "description": "Met: imprescindibles/preferibles en verde. Failed: en rojo (o amarillo\nque da reservas). Unconfirmed: sin datos. NotApplicable: dependientes\nque no aplican (no cuentan como falta de datos).",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.FitItem"
+                    }
+                },
+                "not_applicable": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.FitItem"
+                    }
+                },
+                "place_id": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "description": "no_consent | no_profile",
+                    "type": "string"
+                },
+                "reservations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.FitItem"
+                    }
+                },
+                "result": {
+                    "type": "string"
+                },
+                "unconfirmed": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.FitItem"
+                    }
+                }
+            }
+        },
+        "models.ForgotPasswordRequest": {
+            "type": "object",
+            "required": [
+                "email"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "maxLength": 255
+                }
+            }
+        },
         "models.ImportFromCatalogRequest": {
             "type": "object",
             "properties": {
@@ -1222,6 +2790,85 @@
                     "type": "integer"
                 },
                 "source": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.LoginRequest": {
+            "type": "object",
+            "required": [
+                "email",
+                "password"
+            ],
+            "properties": {
+                "email": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "password": {
+                    "type": "string",
+                    "maxLength": 72
+                }
+            }
+        },
+        "models.LoginResponse": {
+            "type": "object",
+            "properties": {
+                "refresh_token": {
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "user": {
+                    "$ref": "#/definitions/models.User"
+                }
+            }
+        },
+        "models.LogoutRequest": {
+            "type": "object",
+            "required": [
+                "refresh_token"
+            ],
+            "properties": {
+                "refresh_token": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.MessageResponse": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.ModerationActionView": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "moderator_id": {
+                    "type": "integer"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "report_id": {
+                    "type": "integer"
+                },
+                "target_id": {
+                    "type": "integer"
+                },
+                "target_type": {
                     "type": "string"
                 }
             }
@@ -1240,6 +2887,32 @@
                 }
             }
         },
+        "models.PendingPlace": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "latitude": {
+                    "type": "number"
+                },
+                "longitude": {
+                    "type": "number"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                }
+            }
+        },
         "models.Photo": {
             "type": "object",
             "properties": {
@@ -1255,6 +2928,10 @@
                 "deleted_at": {
                     "type": "string"
                 },
+                "description": {
+                    "description": "Description es el texto alternativo opcional que escribe el autor.",
+                    "type": "string"
+                },
                 "id": {
                     "type": "integer"
                 },
@@ -1265,6 +2942,13 @@
                     "type": "integer"
                 },
                 "suggested_slot": {
+                    "type": "string"
+                },
+                "thumb_url": {
+                    "description": "ThumbURL es la miniatura; vacia en fotos antiguas (usar URL).",
+                    "type": "string"
+                },
+                "updated_at": {
                     "type": "string"
                 },
                 "url": {
@@ -1278,6 +2962,10 @@
                 "data"
             ],
             "properties": {
+                "client_id": {
+                    "type": "string",
+                    "maxLength": 64
+                },
                 "contribution_id": {
                     "type": "integer"
                 },
@@ -1285,7 +2973,30 @@
                     "description": "base64",
                     "type": "string"
                 },
+                "description": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
                 "suggested_slot": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.PhotoUpdate": {
+            "type": "object",
+            "required": [
+                "id"
+            ],
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "label": {
                     "type": "string"
                 }
             }
@@ -1294,6 +3005,10 @@
             "type": "object",
             "properties": {
                 "address": {
+                    "type": "string"
+                },
+                "category": {
+                    "description": "Category: restaurant, cafe, hotel, museum, theater, library, shop, mall,\nhospital, pharmacy, park, transport u other.",
                     "type": "string"
                 },
                 "code": {
@@ -1352,10 +3067,60 @@
                 }
             }
         },
+        "models.PlaceDecisionRequest": {
+            "type": "object",
+            "required": [
+                "decision"
+            ],
+            "properties": {
+                "decision": {
+                    "type": "string",
+                    "enum": [
+                        "verify",
+                        "reject"
+                    ]
+                },
+                "note": {
+                    "type": "string",
+                    "maxLength": 500
+                }
+            }
+        },
+        "models.PlaceListResult": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "type": "integer"
+                },
+                "offset": {
+                    "type": "integer"
+                },
+                "places": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.Place"
+                    }
+                },
+                "suggestions": {
+                    "description": "Suggestions solo aparece cuando el filtro activo no devuelve resultados:\nalternativas ordenadas de relajacion para que el cliente ofrezca un clic.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.FilterSuggestion"
+                    }
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
         "models.PlaceMapItem": {
             "type": "object",
             "properties": {
                 "address": {
+                    "type": "string"
+                },
+                "category": {
+                    "description": "Category: restaurant, cafe, hotel, museum, theater, library, shop, mall,\nhospital, pharmacy, park, transport u other.",
                     "type": "string"
                 },
                 "code": {
@@ -1491,14 +3256,129 @@
                 }
             }
         },
+        "models.PlaceWithDistance": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "category": {
+                    "description": "Category: restaurant, cafe, hotel, museum, theater, library, shop, mall,\nhospital, pharmacy, park, transport u other.",
+                    "type": "string"
+                },
+                "code": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "integer"
+                },
+                "deleted_at": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "dimensions": {
+                    "description": "Dimensions y OverallState NO vienen de SQL: los calcula el servicio a\npartir del cache de accesibilidad (mismo formato que PlaceMapItem, que\nes lo que devuelve GET /places/map). Con db:\"-\" el escaneo por nombre\nlos ignora, asi que la columna `distance` sigue mapendose igual.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.DimensionScore"
+                    }
+                },
+                "distance": {
+                    "type": "number"
+                },
+                "external_id": {
+                    "description": "ExternalID es el id del sitio en el proveedor de origen (GERS id, place id).",
+                    "type": "string"
+                },
+                "google_ftid": {
+                    "description": "GoogleFTID es el feature id del enlace de Google; se guarda como\ntrazabilidad y para futuras comprobaciones, no para deduplicar.",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "latitude": {
+                    "type": "number"
+                },
+                "longitude": {
+                    "type": "number"
+                },
+                "moderation_status": {
+                    "description": "ModerationStatus: verified | pending | rejected.",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "overall_state": {
+                    "$ref": "#/definitions/models.AccessibilityState"
+                },
+                "published": {
+                    "description": "Published significa \"tiene datos de accesibilidad\" (NO es moderacion).",
+                    "type": "boolean"
+                },
+                "source": {
+                    "description": "Source indica el origen del dato: 'overture' o 'community'.",
+                    "type": "string"
+                },
+                "source_url": {
+                    "description": "SourceURL es el enlace que aporto el usuario, si lo hubo.",
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.PrioritiesResponse": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.PriorityItem"
+                    }
+                }
+            }
+        },
+        "models.PriorityItem": {
+            "type": "object",
+            "properties": {
+                "criterion_key": {
+                    "type": "string"
+                },
+                "custom": {
+                    "type": "boolean"
+                },
+                "default": {
+                    "description": "el de serie segun sus necesidades",
+                    "type": "string"
+                },
+                "level": {
+                    "description": "vigente: imprescindible | preferible | no_afecta",
+                    "type": "string"
+                },
+                "prompt": {
+                    "type": "string"
+                }
+            }
+        },
         "models.ProfileRequest": {
             "type": "object",
-            "required": [
-                "consent"
-            ],
             "properties": {
                 "consent": {
+                    "description": "Consent se valida explicitamente en handler/servicio: debe ser true.\nNo usamos binding:\"required\" porque en Go un bool false es el zero value\ny el error de binding resultante no explica que falta el consentimiento.",
                     "type": "boolean"
+                },
+                "consent_version": {
+                    "description": "ConsentVersion es la version del texto informativo que vio la persona\n(opcional para compatibilidad con apps antiguas).",
+                    "type": "string",
+                    "maxLength": 40
                 },
                 "needs": {
                     "type": "array",
@@ -1525,6 +3405,105 @@
                 }
             }
         },
+        "models.RefreshRequest": {
+            "type": "object",
+            "required": [
+                "refresh_token"
+            ],
+            "properties": {
+                "refresh_token": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.ReportRequest": {
+            "type": "object",
+            "required": [
+                "reason",
+                "target_id",
+                "target_type"
+            ],
+            "properties": {
+                "details": {
+                    "type": "string",
+                    "maxLength": 500
+                },
+                "reason": {
+                    "type": "string",
+                    "enum": [
+                        "inapropiado",
+                        "datos_personales",
+                        "falso",
+                        "spam",
+                        "otro"
+                    ]
+                },
+                "target_id": {
+                    "type": "integer"
+                },
+                "target_type": {
+                    "type": "string",
+                    "enum": [
+                        "comment",
+                        "photo",
+                        "place"
+                    ]
+                }
+            }
+        },
+        "models.ReportView": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "details": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "place_id": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "report_count": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "summary": {
+                    "type": "string"
+                },
+                "target_id": {
+                    "type": "integer"
+                },
+                "target_type": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.ResetPasswordRequest": {
+            "type": "object",
+            "required": [
+                "new_password",
+                "token"
+            ],
+            "properties": {
+                "new_password": {
+                    "type": "string",
+                    "maxLength": 72,
+                    "minLength": 10
+                },
+                "token": {
+                    "type": "string",
+                    "maxLength": 200
+                }
+            }
+        },
         "models.ResolveLinkRequest": {
             "type": "object",
             "required": [
@@ -1533,6 +3512,25 @@
             "properties": {
                 "url": {
                     "type": "string"
+                }
+            }
+        },
+        "models.ResolveReportRequest": {
+            "type": "object",
+            "required": [
+                "action"
+            ],
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": [
+                        "hide",
+                        "dismiss"
+                    ]
+                },
+                "note": {
+                    "type": "string",
+                    "maxLength": 500
                 }
             }
         },
@@ -1551,6 +3549,63 @@
                 },
                 "prefill": {
                     "$ref": "#/definitions/models.PlacePrefill"
+                }
+            }
+        },
+        "models.SetPriorityRequest": {
+            "type": "object",
+            "required": [
+                "criterion_key",
+                "level"
+            ],
+            "properties": {
+                "criterion_key": {
+                    "type": "string",
+                    "maxLength": 100
+                },
+                "level": {
+                    "type": "string",
+                    "enum": [
+                        "imprescindible",
+                        "preferible",
+                        "no_afecta"
+                    ]
+                }
+            }
+        },
+        "models.SignupRequest": {
+            "type": "object",
+            "required": [
+                "email",
+                "password"
+            ],
+            "properties": {
+                "accept_terms": {
+                    "description": "AcceptTerms: acepta terminos y politica de privacidad. Obligatorio.",
+                    "type": "boolean"
+                },
+                "age_confirmed": {
+                    "description": "AgeConfirmed: el usuario declara tener al menos 14 anos. Obligatorio.",
+                    "type": "boolean"
+                },
+                "email": {
+                    "type": "string",
+                    "maxLength": 255
+                },
+                "password": {
+                    "type": "string",
+                    "maxLength": 72,
+                    "minLength": 10
+                },
+                "terms_version": {
+                    "description": "TermsVersion es la version del texto mostrado (se guarda con la fecha).",
+                    "type": "string",
+                    "maxLength": 40
+                },
+                "username": {
+                    "description": "Username es opcional; si falta se asigna un alias aleatorio neutro.",
+                    "type": "string",
+                    "maxLength": 100
                 }
             }
         },
@@ -1589,8 +3644,26 @@
                 "place_id"
             ],
             "properties": {
+                "answers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.AnswerInput"
+                    }
+                },
                 "comment": {
                     "type": "string"
+                },
+                "delete_photo_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "photo_updates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.PhotoUpdate"
+                    }
                 },
                 "photos": {
                     "type": "array",
@@ -1621,6 +3694,10 @@
                 "id": {
                     "type": "integer"
                 },
+                "is_mine": {
+                    "description": "IsMine indica que la valoracion es del usuario autenticado.",
+                    "type": "boolean"
+                },
                 "photos": {
                     "type": "array",
                     "items": {
@@ -1637,6 +3714,134 @@
                     "type": "integer"
                 },
                 "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.TokenPair": {
+            "type": "object",
+            "properties": {
+                "refresh_token": {
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.User": {
+            "type": "object",
+            "properties": {
+                "alias_needs_review": {
+                    "description": "UsernameDerived: alias antiguo generado desde el email; se propone cambiarlo.",
+                    "type": "boolean"
+                },
+                "code": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "deleted_at": {
+                    "type": "string"
+                },
+                "email": {
+                    "type": "string"
+                },
+                "email_verified_at": {
+                    "description": "EmailVerifiedAt es nil hasta que el usuario confirma su correo. Las\ncuentas existentes no verificadas siguen pudiendo usar la app.",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "models.VerifyEmailRequest": {
+            "type": "object",
+            "required": [
+                "token"
+            ],
+            "properties": {
+                "token": {
+                    "type": "string",
+                    "maxLength": 200
+                }
+            }
+        },
+        "repositories.AccountExport": {
+            "type": "object",
+            "properties": {
+                "accessibility_profile": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "account": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "answers": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                    }
+                },
+                "blocked_users_count": {
+                    "type": "integer"
+                },
+                "collections": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                    }
+                },
+                "exported_at": {
+                    "type": "string"
+                },
+                "reports_sent": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                    }
+                },
+                "saved_places": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                    }
+                },
+                "submissions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": {}
+                    }
+                }
+            }
+        },
+        "repositories.SitemapEntry": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "updated_at": {
                     "type": "string"
                 }
             }

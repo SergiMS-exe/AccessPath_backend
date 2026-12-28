@@ -4,7 +4,12 @@ networks:
   accesspath_network:
     internal: true       # red privada entre contenedores
 
-# Levantar con: docker compose --profile full --env-file .env up -d --build
+# Produccion / servidor:
+#   docker compose --profile full --env-file .env up -d --build
+# Desarrollo (publica servicios SOLO en 127.0.0.1):
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml --env-file .env up -d
+#
+# PostgreSQL, Redis y MinIO NO publican puertos en este fichero.
 
 services:
   postgres:
@@ -14,12 +19,11 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
-    ports:
-      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./db/migrations/000001_initial_schema.up.sql:/docker-entrypoint-initdb.d/01_schema.sql
-      - ./db/dml.sql:/docker-entrypoint-initdb.d/02_dml.sql
+      # Sin scripts de initdb: el esquema y el seed los aplica la API (o
+      # `go run ./cmd/migrate up`) con un unico mecanismo, tanto en bases
+      # nuevas como existentes.
     networks:
       - accesspath_network
     healthcheck:
@@ -31,37 +35,60 @@ services:
   redis:
     image: redis:7-alpine
     container_name: accesspath_cache
-    ports:
-      - "6379:6379"
-    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?define REDIS_PASSWORD en .env}
+    command:
+      - sh
+      - -c
+      - exec redis-server --requirepass "$$REDIS_PASSWORD" --maxmemory 256mb --maxmemory-policy allkeys-lru
     networks:
       - accesspath_network
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 5
 
   minio:
-    image: minio/minio:latest
+    # El repositorio oficial minio/minio ya no publica imagenes en Docker Hub;
+    # se fija la version del fork pgsty/minio. Sobrescribible con MINIO_IMAGE.
+    image: ${MINIO_IMAGE:-pgsty/minio:RELEASE.2026-08-04T00-00-00Z}
     container_name: accesspath_storage
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
-    ports:
-      - "9000:9000"
-      - "9001:9001"
     volumes:
       - minio_data:/data
     command: server /data --console-address ":9001"
     networks:
       - accesspath_network
-      - proxy
+      - proxy   # Caddy sirve las fotos publicas (solo GET de submissions/*)
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 5s
       timeout: 5s
       retries: 5
+
+  # Tarea unica: bucket, lectura anonima de submissions/* y cuenta de la API
+  # con permisos minimos (ver scripts/minio-init.sh).
+  minio-init:
+    image: ${MC_IMAGE:-pgsty/mc:RELEASE.2026-12-26T00-00-00Z}
+    container_name: accesspath_storage_init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_BUCKET: ${MINIO_BUCKET}
+      MINIO_APP_ACCESS_KEY: ${MINIO_APP_ACCESS_KEY:?define MINIO_APP_ACCESS_KEY en .env}
+      MINIO_APP_SECRET_KEY: ${MINIO_APP_SECRET_KEY:?define MINIO_APP_SECRET_KEY en .env}
+    volumes:
+      - ./scripts/minio-init.sh:/minio-init.sh:ro
+    entrypoint: ["/bin/sh", "/minio-init.sh"]
+    networks:
+      - accesspath_network
+    restart: "no"
 
   # Perfil full; construir local porque el tag :main de GHCR puede no existir
   api:
@@ -78,17 +105,36 @@ services:
         condition: service_healthy
       minio:
         condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    # Configuracion en tiempo de ejecucion (la imagen no lleva .env).
     environment:
       PORT: ${PORT}
+      APP_ENV: ${APP_ENV}
       DATABASE_URL: ${DATABASE_URL}
       REDIS_URL: ${REDIS_URL}
       JWT_SECRET: ${JWT_SECRET}
-      ENV: ${APP_ENV}
       MINIO_ENDPOINT: ${MINIO_ENDPOINT}
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      # La API usa la cuenta de servicio limitada, nunca las credenciales root.
+      MINIO_ACCESS_KEY: ${MINIO_APP_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_APP_SECRET_KEY}
       MINIO_BUCKET: ${MINIO_BUCKET}
       MINIO_USE_SSL: ${MINIO_USE_SSL}
+      MINIO_PUBLIC_BASE_URL: ${MINIO_PUBLIC_BASE_URL:-}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-}
+      WEB_BASE_URL: ${WEB_BASE_URL:-}
+      MAIL_DRIVER: ${MAIL_DRIVER:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      LEGACY_REGISTER_ENABLED: ${LEGACY_REGISTER_ENABLED:-true}
+      LEGACY_REFRESH_ENABLED: ${LEGACY_REFRESH_ENABLED:-true}
+      MIGRATE_ON_START: ${MIGRATE_ON_START:-true}
+      LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-30}
     ports:
       - "${PORT}:${PORT}"
     networks:

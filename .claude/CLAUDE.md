@@ -55,23 +55,25 @@ Requiere Go instalado y `air` en PATH. Ver `.env.example` para variables necesar
 
 ## Auth — estado actual
 
-- Access token: JWT HS256, 1 hora, claim `user_id` (int64).
-- Refresh token: JWT HS256, 30 dias, claim `type: "refresh"`. Solo valido en `POST /auth/refresh`.
-- El middleware `Auth` rechaza tokens con `type: "refresh"`.
-- No hay tabla de refresh tokens en DB — tokens stateless, no revocables individualmente.
+- Access token: JWT HS256 cifrado (AES-GCM), 1 h, claims `email` y `sid` (sesion de servidor).
+  El middleware `Auth` comprueba que la sesion (`auth_session`) siga activa.
+- Refresh token: opaco (256 bits), 30 dias, guardado SOLO hasheado (`refresh_token`). Rota en cada
+  uso; reutilizar uno ya rotado fuera de 20 s revoca la sesion; dentro de 20 s se tolera (refrescos
+  simultaneos). Los JWT de refresh antiguos se canjean una vez (`LEGACY_REFRESH_ENABLED`).
+- Endpoints: `/auth/{signup,register(legacy),login,refresh,logout,logout-all,forgot-password,
+  reset-password,verify-email}`, `/me/{password,verify-email/resend,export,account,alias,blocks}`.
+- Contrasena minima 10 (altas/cambios); el login acepta las antiguas. Tokens de verificacion y
+  recuperacion hasheados, de un solo uso y con caducidad.
+- Limites: Redis con respaldo en memoria para auth (`pkg/ratelimit`); login limitado por cuenta+IP.
+- Moderacion: `user.role = 'moderator'` (se concede por SQL), comprobado en servidor en cada peticion.
 
 ## Migraciones
 
-`db/migrations/` con archivos `NNNN_nombre.up.sql` y `NNNN_nombre.down.sql`. Comandos:
-
-```bash
-make migrate-up     # aplica todas las pendientes
-make migrate-down   # revierte la ultima
-```
-
-El `docker-entrypoint-initdb.d` apunta al `000001_initial_schema.up.sql` para inicializar
-la BD en el primer arranque del contenedor (caso comun en CI). A partir de ahi, todas las
-nuevas se aplican con `make migrate-up`.
+Un unico mecanismo: la API aplica `db/migrations` (embebidas) y el seed idempotente `db/dml.sql` al
+arrancar (`MIGRATE_ON_START`). Tambien `make migrate-up` / `go run ./cmd/migrate up|down N|version|seed`.
+Valido en bases nuevas y existentes (detecta el nivel de bases sin `schema_migrations`).
+Ya no hay `docker-entrypoint-initdb.d`. Para dar rol de moderador:
+`UPDATE accesspath."user" SET role='moderator' WHERE email='...';`
 
 ## CI
 

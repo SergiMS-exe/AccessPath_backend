@@ -5,6 +5,10 @@
   "consenso_no": 0.40,
   "cal_buena": 4.0,
   "cal_regular": 2.5,
+  "umbral_favorable": 0.60,
+  "umbral_desfavorable": 0.60,
+  "confirmed_min_defined": 2,
+  "confirmed_max_age_days": 365,
   "selection": {
     "relevance_match": 1.0,
     "relevance_no_match": 0.4,

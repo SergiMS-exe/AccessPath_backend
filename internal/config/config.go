@@ -1,9 +1,12 @@
 package config
 
 import (
+	"fmt"
 	"log"
+	"net"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -32,6 +35,40 @@ type Config struct {
 	PlacesLinkMaxRedirects int
 
 	Accessibility *AccessibilityThresholds
+	// Needs define los criterios imprescindibles por defecto de cada necesidad.
+	Needs *NeedsConfig
+
+	// TrustedProxies son IPs/CIDR de los proxies inversos cuyas cabeceras
+	// X-Forwarded-For se aceptan. Vacio => no se confia en ninguno. Nunca se
+	// aceptan rangos que cubran todo Internet (0.0.0.0/0, ::/0).
+	TrustedProxies []string
+	// CORSAllowedOrigins lista los origenes web permitidos (exactos).
+	CORSAllowedOrigins []string
+	// SwaggerEnabled expone /swagger. Por defecto solo fuera de produccion.
+	SwaggerEnabled bool
+	// WebBaseURL es la URL publica de la web (enlaces de los correos).
+	WebBaseURL string
+
+	// Correo. MailDriver: smtp | log | none. Vacio => log en desarrollo y
+	// none en produccion. El driver log se rechaza en produccion.
+	MailDriver   string
+	SMTPHost     string
+	SMTPPort     int
+	SMTPUsername string
+	SMTPPassword string
+	MailFrom     string
+
+	// LegacyRegisterEnabled mantiene POST /auth/register (con 409 si el email
+	// existe) para las versiones moviles ya instaladas.
+	LegacyRegisterEnabled bool
+	// LegacyRefreshEnabled acepta una vez los refresh tokens JWT antiguos
+	// (sin estado) y los canjea por uno nuevo almacenado en servidor.
+	LegacyRefreshEnabled bool
+
+	// MigrateOnStart aplica las migraciones (y el seed idempotente) al arrancar.
+	MigrateOnStart bool
+	// LogRetentionDays documenta/configura la retencion de logs de aplicacion.
+	LogRetentionDays int
 }
 
 func Load() *Config {
@@ -64,7 +101,70 @@ func Load() *Config {
 		PlacesLinkMaxRedirects: getEnvInt("PLACES_LINK_MAX_REDIRECTS", 3),
 
 		Accessibility: LoadAccessibilityThresholds(getEnv("ACCESSIBILITY_CONFIG_PATH", "config/accessibility.json")),
+		Needs:         LoadNeedsConfig(getEnv("NEEDS_CONFIG_PATH", "config/needs.json")),
+
+		TrustedProxies:     splitList(os.Getenv("TRUSTED_PROXIES")),
+		CORSAllowedOrigins: splitList(os.Getenv("CORS_ALLOWED_ORIGINS")),
+		SwaggerEnabled:     getEnvBool("SWAGGER_ENABLED", env != "production"),
+		WebBaseURL:         strings.TrimRight(getEnv("WEB_BASE_URL", "http://localhost:4200"), "/"),
+
+		MailDriver:   strings.ToLower(getEnv("MAIL_DRIVER", "")),
+		SMTPHost:     getEnv("SMTP_HOST", ""),
+		SMTPPort:     getEnvInt("SMTP_PORT", 587),
+		SMTPUsername: getEnv("SMTP_USERNAME", ""),
+		SMTPPassword: getEnv("SMTP_PASSWORD", ""),
+		MailFrom:     getEnv("MAIL_FROM", ""),
+
+		LegacyRegisterEnabled: getEnvBool("LEGACY_REGISTER_ENABLED", true),
+		LegacyRefreshEnabled:  getEnvBool("LEGACY_REFRESH_ENABLED", true),
+		MigrateOnStart:        getEnvBool("MIGRATE_ON_START", true),
+		LogRetentionDays:      getEnvInt("LOG_RETENTION_DAYS", 30),
 	}
+}
+
+func splitList(v string) []string {
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func getEnvBool(key string, fallback bool) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "si":
+		return true
+	case "0", "false", "no":
+		return false
+	}
+	return fallback
+}
+
+// ValidateTrustedProxies comprueba que cada entrada sea una IP o CIDR valida y
+// que ninguna cubra todo Internet. Devuelve la lista normalizada.
+func ValidateTrustedProxies(list []string) ([]string, error) {
+	out := make([]string, 0, len(list))
+	for _, e := range list {
+		e = strings.TrimSpace(e)
+		if e == "" {
+			continue
+		}
+		if ip := net.ParseIP(e); ip != nil {
+			out = append(out, e)
+			continue
+		}
+		_, n, err := net.ParseCIDR(e)
+		if err != nil {
+			return nil, fmt.Errorf("TRUSTED_PROXIES: entrada invalida %q", e)
+		}
+		if ones, _ := n.Mask.Size(); ones == 0 {
+			return nil, fmt.Errorf("TRUSTED_PROXIES: %q confiaria en todos los origenes", e)
+		}
+		out = append(out, e)
+	}
+	return out, nil
 }
 
 func getEnv(key, fallback string) string {

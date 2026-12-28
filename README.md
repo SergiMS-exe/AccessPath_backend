@@ -6,7 +6,7 @@ API REST para la plataforma AccessPath: busca y valora la accesibilidad de lugar
 
 | Componente     | Tecnologia                              |
 |----------------|-----------------------------------------|
-| Lenguaje       | Go 1.25+                                |
+| Lenguaje       | Go 1.26+                                |
 | HTTP           | Gin                                     |
 | Base de datos  | PostgreSQL 16 (`pgx/v5`)                |
 | Cache          | Redis 7 (`go-redis/v9`)                 |
@@ -20,7 +20,7 @@ API REST para la plataforma AccessPath: busca y valora la accesibilidad de lugar
 ### Requisitos
 
 - Docker Desktop
-- Go 1.25+ (para desarrollo local)
+- Go 1.26+ (para desarrollo local)
 - [`air`](https://github.com/air-verse/air) para hot-reload
 
 ### Desarrollo

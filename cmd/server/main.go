@@ -26,11 +26,14 @@ import (
 	"syscall"
 	"time"
 
+	"accesspath/db"
 	_ "accesspath/docs"
 	"accesspath/internal/app"
 	"accesspath/internal/config"
 	"accesspath/internal/routes"
 	"accesspath/pkg/database"
+	"accesspath/pkg/mailer"
+	"accesspath/pkg/ratelimit"
 	"accesspath/pkg/storage"
 )
 
@@ -54,7 +57,31 @@ func main() {
 		}
 	}
 
-	// 2. Conectar a PostgreSQL
+	if _, err := config.ValidateTrustedProxies(cfg.TrustedProxies); err != nil {
+		log.Fatalf("%v", err)
+	}
+	if cfg.Env == "production" {
+		for _, o := range cfg.CORSAllowedOrigins {
+			if o == "*" {
+				log.Fatalf("CORS_ALLOWED_ORIGINS no admite \"*\" en produccion")
+			}
+		}
+	}
+
+	// 2. Migraciones + seed (mecanismo unico, idempotente, valido en bases
+	//    nuevas y existentes).
+	if cfg.MigrateOnStart {
+		mctx, mcancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		if err := database.MigrateUp(mctx, cfg.DatabaseURL, db.FS, "migrations"); err != nil {
+			log.Fatalf("migraciones: %v", err)
+		}
+		if err := database.Seed(mctx, cfg.DatabaseURL, db.FS, "dml.sql"); err != nil {
+			log.Fatalf("seed: %v", err)
+		}
+		mcancel()
+	}
+
+	// 2b. Conectar a PostgreSQL
 	db, err := database.NewPostgresConnection(cfg.DatabaseURL)
 	if err != nil {
 		log.Fatalf("no se pudo conectar a la base de datos: %v", err)
@@ -66,6 +93,21 @@ func main() {
 	cache := database.NewRedisClient(cfg.RedisURL)
 	if cache != nil {
 		defer cache.Close()
+	}
+
+	// Contadores de limites de autenticacion: Redis con respaldo en memoria.
+	authStore := ratelimit.NewFallbackStore(ratelimit.NewRedisStore(cache))
+
+	// Correo: smtp, log (solo desarrollo) o desactivado.
+	mail, err := mailer.New(mailer.Config{
+		Driver: cfg.MailDriver, Env: cfg.Env, Host: cfg.SMTPHost, Port: cfg.SMTPPort,
+		Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, From: cfg.MailFrom,
+	})
+	if err != nil {
+		log.Fatalf("configuracion de correo invalida: %v", err)
+	}
+	if _, off := mail.(mailer.Noop); off {
+		log.Println("AVISO: correo desactivado (MAIL_DRIVER=none); no se enviaran verificaciones ni recuperaciones")
 	}
 
 	// 4. Conectar a MinIO
@@ -84,7 +126,7 @@ func main() {
 	log.Println("Conectado a MinIO")
 
 	// 5. Inicializar handlers (repos + servicios + handlers)
-	h := app.BuildHandlers(db, minioClient, cfg)
+	h := app.BuildHandlers(db, minioClient, cfg, authStore, mail)
 
 	// 6. Montar router
 	r := routes.Setup(h, cache, cfg)

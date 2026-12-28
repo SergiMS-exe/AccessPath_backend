@@ -1,0 +1,33 @@
+# Secretos y entorno: nunca en el contexto de build
+.env
+.env.*
+!.env.example
+.envrc
+
+# Control de versiones y herramientas
+.git
+.github
+.claude
+.opencode
+.vscode
+.idea
+.direnv
+.cache
+flake.nix
+flake.lock
+
+# Artefactos locales
+bin/
+tmp/
+*.log
+*.test
+
+# Documentacion y ficheros no necesarios para compilar
+docs/*.md
+CHANGES.md
+README.md
+tests/
+scripts/
+docker-compose*.yml
+Dockerfile
+.dockerignore

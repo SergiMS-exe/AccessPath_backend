@@ -15,6 +15,10 @@ type Repositories struct {
 	Profile      ProfileRepository
 	Collection   CollectionRepository
 	SavedPlace   SavedPlaceRepository
+	Fit          FitRepository
+	Session      SessionRepository
+	UserToken    UserTokenRepository
+	Moderation   ModerationRepository
 }
 
 func New(db *pgxpool.Pool) *Repositories {
@@ -28,5 +32,9 @@ func New(db *pgxpool.Pool) *Repositories {
 		Profile:      NewProfileRepository(db),
 		Collection:   NewCollectionRepository(db),
 		SavedPlace:   NewSavedPlaceRepository(db),
+		Fit:          NewFitRepository(db),
+		Session:      NewSessionRepository(db),
+		UserToken:    NewUserTokenRepository(db),
+		Moderation:   NewModerationRepository(db),
 	}
 }

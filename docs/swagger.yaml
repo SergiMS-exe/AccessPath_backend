@@ -12,6 +12,25 @@ definitions:
     - StateYellow
     - StateRed
     - StateNoData
+  models.AliasRequest:
+    properties:
+      alias:
+        maxLength: 40
+        minLength: 3
+        type: string
+    required:
+    - alias
+    type: object
+  models.AnswerInput:
+    properties:
+      answer_option_id:
+        type: integer
+      criterion_id:
+        type: integer
+    required:
+    - answer_option_id
+    - criterion_id
+    type: object
   models.AnswerOption:
     properties:
       criterion_id:
@@ -24,10 +43,31 @@ definitions:
         type: boolean
       label:
         type: string
+      outcome:
+        description: |-
+          Outcome: favorable | parcial | desfavorable | sin_dato. Campo nuevo y
+          opcional para los clientes antiguos.
+        type: string
       quality_value:
         type: integer
       sort_order:
         type: integer
+    type: object
+  models.BlockRequest:
+    properties:
+      submission_id:
+        type: integer
+    required:
+    - submission_id
+    type: object
+  models.BlockedUser:
+    properties:
+      created_at:
+        type: string
+      user_id:
+        type: integer
+      username:
+        type: string
     type: object
   models.CatalogItem:
     properties:
@@ -69,6 +109,19 @@ definitions:
         items:
           type: string
         type: array
+    type: object
+  models.ChangePasswordRequest:
+    properties:
+      current_password:
+        maxLength: 72
+        type: string
+      new_password:
+        maxLength: 72
+        minLength: 10
+        type: string
+    required:
+    - current_password
+    - new_password
     type: object
   models.Confidence:
     properties:
@@ -125,9 +178,26 @@ definitions:
       source_url:
         type: string
     required:
-    - latitude
-    - longitude
     - name
+    type: object
+  models.CreateUserRequest:
+    properties:
+      email:
+        maxLength: 255
+        type: string
+      password:
+        maxLength: 72
+        minLength: 10
+        type: string
+      username:
+        description: |-
+          Username es opcional: si llega vacio se genera a partir del email en el
+          servicio para no obligar al usuario a inventar uno.
+        maxLength: 100
+        type: string
+    required:
+    - email
+    - password
     type: object
   models.Criterion:
     properties:
@@ -203,7 +273,14 @@ definitions:
         type: boolean
       key:
         type: string
+      n_desfavorable:
+        type: integer
+      n_favorable:
+        description: Recuentos por resultado (campos nuevos; n_yes/n_no se mantienen).
+        type: integer
       n_no:
+        type: integer
+      n_parcial:
         type: integer
       n_unsure:
         type: integer
@@ -219,6 +296,14 @@ definitions:
         type: number
       state:
         $ref: '#/definitions/models.AccessibilityState'
+    type: object
+  models.DeleteAccountRequest:
+    properties:
+      password:
+        maxLength: 72
+        type: string
+    required:
+    - password
     type: object
   models.DimensionDetail:
     properties:
@@ -258,6 +343,87 @@ definitions:
       state:
         $ref: '#/definitions/models.AccessibilityState'
     type: object
+  models.FilterSuggestion:
+    properties:
+      action:
+        type: string
+      category:
+        type: string
+      criterion_key:
+        type: string
+      label:
+        type: string
+    type: object
+  models.FitItem:
+    properties:
+      criterion_key:
+        type: string
+      level:
+        description: imprescindible | preferible
+        type: string
+      n_defined:
+        type: integer
+      prompt:
+        type: string
+      state:
+        $ref: '#/definitions/models.AccessibilityState'
+    type: object
+  models.FitResult:
+    properties:
+      available:
+        description: Available es false si no hay consentimiento vigente o perfil.
+        type: boolean
+      confirmations:
+        description: |-
+          Confirmations es el mayor numero de respuestas definidas entre los
+          criterios considerados; LastDataAt, la fecha del dato mas reciente.
+        type: integer
+      disclaimer:
+        type: string
+      failed:
+        items:
+          $ref: '#/definitions/models.FitItem'
+        type: array
+      label:
+        type: string
+      last_data_at:
+        type: string
+      met:
+        description: |-
+          Met: imprescindibles/preferibles en verde. Failed: en rojo (o amarillo
+          que da reservas). Unconfirmed: sin datos. NotApplicable: dependientes
+          que no aplican (no cuentan como falta de datos).
+        items:
+          $ref: '#/definitions/models.FitItem'
+        type: array
+      not_applicable:
+        items:
+          $ref: '#/definitions/models.FitItem'
+        type: array
+      place_id:
+        type: integer
+      reason:
+        description: no_consent | no_profile
+        type: string
+      reservations:
+        items:
+          $ref: '#/definitions/models.FitItem'
+        type: array
+      result:
+        type: string
+      unconfirmed:
+        items:
+          $ref: '#/definitions/models.FitItem'
+        type: array
+    type: object
+  models.ForgotPasswordRequest:
+    properties:
+      email:
+        maxLength: 255
+        type: string
+    required:
+    - email
+    type: object
   models.ImportFromCatalogRequest:
     properties:
       external_id:
@@ -265,6 +431,58 @@ definitions:
       place_id:
         type: integer
       source:
+        type: string
+    type: object
+  models.LoginRequest:
+    properties:
+      email:
+        maxLength: 255
+        type: string
+      password:
+        maxLength: 72
+        type: string
+    required:
+    - email
+    - password
+    type: object
+  models.LoginResponse:
+    properties:
+      refresh_token:
+        type: string
+      token:
+        type: string
+      user:
+        $ref: '#/definitions/models.User'
+    type: object
+  models.LogoutRequest:
+    properties:
+      refresh_token:
+        type: string
+    required:
+    - refresh_token
+    type: object
+  models.MessageResponse:
+    properties:
+      message:
+        type: string
+    type: object
+  models.ModerationActionView:
+    properties:
+      action:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: integer
+      moderator_id:
+        type: integer
+      note:
+        type: string
+      report_id:
+        type: integer
+      target_id:
+        type: integer
+      target_type:
         type: string
     type: object
   models.NextQuestionResponse:
@@ -276,6 +494,23 @@ definitions:
           $ref: '#/definitions/models.AnswerOption'
         type: array
     type: object
+  models.PendingPlace:
+    properties:
+      address:
+        type: string
+      created_at:
+        type: string
+      id:
+        type: integer
+      latitude:
+        type: number
+      longitude:
+        type: number
+      name:
+        type: string
+      source:
+        type: string
+    type: object
   models.Photo:
     properties:
       code:
@@ -286,6 +521,9 @@ definitions:
         type: string
       deleted_at:
         type: string
+      description:
+        description: Description es el texto alternativo opcional que escribe el autor.
+        type: string
       id:
         type: integer
       object_key:
@@ -294,24 +532,52 @@ definitions:
         type: integer
       suggested_slot:
         type: string
+      thumb_url:
+        description: ThumbURL es la miniatura; vacia en fotos antiguas (usar URL).
+        type: string
+      updated_at:
+        type: string
       url:
         type: string
     type: object
   models.PhotoInput:
     properties:
+      client_id:
+        maxLength: 64
+        type: string
       contribution_id:
         type: integer
       data:
         description: base64
+        type: string
+      description:
+        type: string
+      label:
         type: string
       suggested_slot:
         type: string
     required:
     - data
     type: object
+  models.PhotoUpdate:
+    properties:
+      description:
+        type: string
+      id:
+        type: integer
+      label:
+        type: string
+    required:
+    - id
+    type: object
   models.Place:
     properties:
       address:
+        type: string
+      category:
+        description: |-
+          Category: restaurant, cafe, hotel, museum, theater, library, shop, mall,
+          hospital, pharmacy, park, transport u other.
         type: string
       code:
         type: string
@@ -355,9 +621,47 @@ definitions:
       updated_at:
         type: string
     type: object
+  models.PlaceDecisionRequest:
+    properties:
+      decision:
+        enum:
+        - verify
+        - reject
+        type: string
+      note:
+        maxLength: 500
+        type: string
+    required:
+    - decision
+    type: object
+  models.PlaceListResult:
+    properties:
+      limit:
+        type: integer
+      offset:
+        type: integer
+      places:
+        items:
+          $ref: '#/definitions/models.Place'
+        type: array
+      suggestions:
+        description: |-
+          Suggestions solo aparece cuando el filtro activo no devuelve resultados:
+          alternativas ordenadas de relajacion para que el cliente ofrezca un clic.
+        items:
+          $ref: '#/definitions/models.FilterSuggestion'
+        type: array
+      total:
+        type: integer
+    type: object
   models.PlaceMapItem:
     properties:
       address:
+        type: string
+      category:
+        description: |-
+          Category: restaurant, cafe, hotel, museum, theater, library, shop, mall,
+          hospital, pharmacy, park, transport u other.
         type: string
       code:
         type: string
@@ -453,16 +757,110 @@ definitions:
       source:
         type: string
     type: object
+  models.PlaceWithDistance:
+    properties:
+      address:
+        type: string
+      category:
+        description: |-
+          Category: restaurant, cafe, hotel, museum, theater, library, shop, mall,
+          hospital, pharmacy, park, transport u other.
+        type: string
+      code:
+        type: string
+      created_at:
+        type: string
+      created_by:
+        type: integer
+      deleted_at:
+        type: string
+      description:
+        type: string
+      dimensions:
+        description: |-
+          Dimensions y OverallState NO vienen de SQL: los calcula el servicio a
+          partir del cache de accesibilidad (mismo formato que PlaceMapItem, que
+          es lo que devuelve GET /places/map). Con db:"-" el escaneo por nombre
+          los ignora, asi que la columna `distance` sigue mapendose igual.
+        items:
+          $ref: '#/definitions/models.DimensionScore'
+        type: array
+      distance:
+        type: number
+      external_id:
+        description: ExternalID es el id del sitio en el proveedor de origen (GERS
+          id, place id).
+        type: string
+      google_ftid:
+        description: |-
+          GoogleFTID es el feature id del enlace de Google; se guarda como
+          trazabilidad y para futuras comprobaciones, no para deduplicar.
+        type: string
+      id:
+        type: integer
+      latitude:
+        type: number
+      longitude:
+        type: number
+      moderation_status:
+        description: 'ModerationStatus: verified | pending | rejected.'
+        type: string
+      name:
+        type: string
+      overall_state:
+        $ref: '#/definitions/models.AccessibilityState'
+      published:
+        description: Published significa "tiene datos de accesibilidad" (NO es moderacion).
+        type: boolean
+      source:
+        description: 'Source indica el origen del dato: ''overture'' o ''community''.'
+        type: string
+      source_url:
+        description: SourceURL es el enlace que aporto el usuario, si lo hubo.
+        type: string
+      updated_at:
+        type: string
+    type: object
+  models.PrioritiesResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/models.PriorityItem'
+        type: array
+    type: object
+  models.PriorityItem:
+    properties:
+      criterion_key:
+        type: string
+      custom:
+        type: boolean
+      default:
+        description: el de serie segun sus necesidades
+        type: string
+      level:
+        description: 'vigente: imprescindible | preferible | no_afecta'
+        type: string
+      prompt:
+        type: string
+    type: object
   models.ProfileRequest:
     properties:
       consent:
+        description: |-
+          Consent se valida explicitamente en handler/servicio: debe ser true.
+          No usamos binding:"required" porque en Go un bool false es el zero value
+          y el error de binding resultante no explica que falta el consentimiento.
         type: boolean
+      consent_version:
+        description: |-
+          ConsentVersion es la version del texto informativo que vio la persona
+          (opcional para compatibilidad con apps antiguas).
+        maxLength: 40
+        type: string
       needs:
         items:
           type: string
         type: array
-    required:
-    - consent
     type: object
   models.ProfileResponse:
     properties:
@@ -475,12 +873,94 @@ definitions:
           type: string
         type: array
     type: object
+  models.RefreshRequest:
+    properties:
+      refresh_token:
+        type: string
+    required:
+    - refresh_token
+    type: object
+  models.ReportRequest:
+    properties:
+      details:
+        maxLength: 500
+        type: string
+      reason:
+        enum:
+        - inapropiado
+        - datos_personales
+        - falso
+        - spam
+        - otro
+        type: string
+      target_id:
+        type: integer
+      target_type:
+        enum:
+        - comment
+        - photo
+        - place
+        type: string
+    required:
+    - reason
+    - target_id
+    - target_type
+    type: object
+  models.ReportView:
+    properties:
+      created_at:
+        type: string
+      details:
+        type: string
+      id:
+        type: integer
+      place_id:
+        type: integer
+      reason:
+        type: string
+      report_count:
+        type: integer
+      status:
+        type: string
+      summary:
+        type: string
+      target_id:
+        type: integer
+      target_type:
+        type: string
+    type: object
+  models.ResetPasswordRequest:
+    properties:
+      new_password:
+        maxLength: 72
+        minLength: 10
+        type: string
+      token:
+        maxLength: 200
+        type: string
+    required:
+    - new_password
+    - token
+    type: object
   models.ResolveLinkRequest:
     properties:
       url:
         type: string
     required:
     - url
+    type: object
+  models.ResolveReportRequest:
+    properties:
+      action:
+        enum:
+        - hide
+        - dismiss
+        type: string
+      note:
+        maxLength: 500
+        type: string
+    required:
+    - action
     type: object
   models.ResolvedLink:
     properties:
@@ -493,6 +973,49 @@ definitions:
         type: string
       prefill:
         $ref: '#/definitions/models.PlacePrefill'
+    type: object
+  models.SetPriorityRequest:
+    properties:
+      criterion_key:
+        maxLength: 100
+        type: string
+      level:
+        enum:
+        - imprescindible
+        - preferible
+        - no_afecta
+        type: string
+    required:
+    - criterion_key
+    - level
+    type: object
+  models.SignupRequest:
+    properties:
+      accept_terms:
+        description: 'AcceptTerms: acepta terminos y politica de privacidad. Obligatorio.'
+        type: boolean
+      age_confirmed:
+        description: 'AgeConfirmed: el usuario declara tener al menos 14 anos. Obligatorio.'
+        type: boolean
+      email:
+        maxLength: 255
+        type: string
+      password:
+        maxLength: 72
+        minLength: 10
+        type: string
+      terms_version:
+        description: TermsVersion es la version del texto mostrado (se guarda con
+          la fecha).
+        maxLength: 40
+        type: string
+      username:
+        description: Username es opcional; si falta se asigna un alias aleatorio neutro.
+        maxLength: 100
+        type: string
+    required:
+    - email
+    - password
     type: object
   models.Submission:
     properties:
@@ -515,8 +1038,20 @@ definitions:
     type: object
   models.SubmissionRequest:
     properties:
+      answers:
+        items:
+          $ref: '#/definitions/models.AnswerInput'
+        type: array
       comment:
         type: string
+      delete_photo_ids:
+        items:
+          type: integer
+        type: array
+      photo_updates:
+        items:
+          $ref: '#/definitions/models.PhotoUpdate'
+        type: array
       photos:
         items:
           $ref: '#/definitions/models.PhotoInput'
@@ -538,6 +1073,9 @@ definitions:
         type: string
       id:
         type: integer
+      is_mine:
+        description: IsMine indica que la valoracion es del usuario autenticado.
+        type: boolean
       photos:
         items:
           $ref: '#/definitions/models.Photo'
@@ -551,6 +1089,96 @@ definitions:
       username:
         type: string
     type: object
+  models.TokenPair:
+    properties:
+      refresh_token:
+        type: string
+      token:
+        type: string
+    type: object
+  models.User:
+    properties:
+      alias_needs_review:
+        description: 'UsernameDerived: alias antiguo generado desde el email; se propone
+          cambiarlo.'
+        type: boolean
+      code:
+        type: string
+      created_at:
+        type: string
+      deleted_at:
+        type: string
+      email:
+        type: string
+      email_verified_at:
+        description: |-
+          EmailVerifiedAt es nil hasta que el usuario confirma su correo. Las
+          cuentas existentes no verificadas siguen pudiendo usar la app.
+        type: string
+      id:
+        type: integer
+      updated_at:
+        type: string
+      username:
+        type: string
+    type: object
+  models.VerifyEmailRequest:
+    properties:
+      token:
+        maxLength: 200
+        type: string
+    required:
+    - token
+    type: object
+  repositories.AccountExport:
+    properties:
+      accessibility_profile:
+        additionalProperties: {}
+        type: object
+      account:
+        additionalProperties: {}
+        type: object
+      answers:
+        items:
+          additionalProperties: {}
+          type: object
+        type: array
+      blocked_users_count:
+        type: integer
+      collections:
+        items:
+          additionalProperties: {}
+          type: object
+        type: array
+      exported_at:
+        type: string
+      reports_sent:
+        items:
+          additionalProperties: {}
+          type: object
+        type: array
+      saved_places:
+        items:
+          additionalProperties: {}
+          type: object
+        type: array
+      submissions:
+        items:
+          additionalProperties: {}
+          type: object
+        type: array
+    type: object
+  repositories.SitemapEntry:
+    properties:
+      address:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+      updated_at:
+        type: string
+    type: object
 host: localhost:8080
 info:
   contact:
@@ -559,6 +1187,248 @@ info:
   title: AccessPath API
   version: "1.0"
 paths:
+  /auth/forgot-password:
+    post:
+      consumes:
+      - application/json
+      description: Responde siempre 202 con el mismo texto. Si la cuenta existe se
+        envía un enlace de un solo uso que caduca en 1 hora.
+      parameters:
+      - description: Email
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/models.ForgotPasswordRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/models.MessageResponse'
+      summary: Recuperar contraseña por email
+      tags:
+      - auth
+  /auth/login:
+    post:
+      consumes:
+      - application/json
+      description: Devuelve access token (1 h) y refresh token opaco (30 días, rotatorio).
+        Limitado por IP y por cuenta (429 con Retry-After).
+      parameters:
+      - description: Credenciales
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/models.LoginRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.LoginResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "429":
+          description: Too Many Requests
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Iniciar sesión
+      tags:
+      - auth
+  /auth/logout:
+    post:
+      consumes:
+      - application/json
+      description: Revoca la sesión del refresh token. Idempotente.
+      parameters:
+      - description: Refresh token
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/models.LogoutRequest'
+      responses:
+        "204":
+          description: No Content
+      summary: Cerrar sesión
+      tags:
+      - auth
+  /auth/logout-all:
+    post:
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Cerrar todas las sesiones
+      tags:
+      - auth
+  /auth/refresh:
+    post:
+      consumes:
+      - application/json
+      description: Canjea el refresh token por un par nuevo (rotación). Reutilizar
+        un token ya rotado revoca la sesión entera. Acepta una sola vez los refresh
+        tokens JWT antiguos. Tolera refrescos simultáneos legítimos.
+      parameters:
+      - description: Refresh token
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/models.RefreshRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.TokenPair'
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Renovar sesión
+      tags:
+      - auth
+  /auth/register:
+    post:
+      consumes:
+      - application/json
+      deprecated: true
+      description: Mantiene el contrato antiguo (201 + tokens; 400 si el email existe)
+        para apps ya instaladas. Se puede desactivar con LEGACY_REGISTER_ENABLED=false.
+        Usar POST /auth/signup.
+      parameters:
+      - description: Email, contraseña (mínimo 10) y alias opcional
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/models.CreateUserRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/models.LoginResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "429":
+          description: Too Many Requests
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Alta heredada (deprecada)
+      tags:
+      - auth
+  /auth/reset-password:
+    post:
+      consumes:
+      - application/json
+      description: Token de un solo uso. Revoca todas las sesiones.
+      parameters:
+      - description: Token y nueva contraseña (mínimo 10)
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/models.ResetPasswordRequest'
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Fijar nueva contraseña con el token del correo
+      tags:
+      - auth
+  /auth/signup:
+    post:
+      consumes:
+      - application/json
+      description: Crea la cuenta (contraseña mínima de 10 caracteres) y responde
+        siempre 202 con el mismo texto, exista o no el email. Después hay que iniciar
+        sesión con POST /auth/login.
+      parameters:
+      - description: Datos de alta
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/models.SignupRequest'
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/models.MessageResponse'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "429":
+          description: Too Many Requests
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Alta con respuesta neutra
+      tags:
+      - auth
+  /auth/verify-email:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Token del correo
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/models.VerifyEmailRequest'
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Verificar el email
+      tags:
+      - auth
   /contributions:
     post:
       consumes:
@@ -633,6 +1503,228 @@ paths:
       summary: Catalogo del formulario
       tags:
       - catalog
+  /me:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.User'
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Cuenta del usuario autenticado
+      tags:
+      - me
+  /me/account:
+    delete:
+      consumes:
+      - application/json
+      description: Exige la contraseña. Elimina o anonimiza email, perfil, sesiones,
+        guardados, comentarios y fotos (incluidos los ficheros de MinIO). Las respuestas
+        de accesibilidad se conservan anonimizadas.
+      parameters:
+      - description: Contraseña
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/models.DeleteAccountRequest'
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Eliminar mi cuenta
+      tags:
+      - me
+  /me/alias:
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Alias
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/models.AliasRequest'
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: Cambiar mi alias
+      tags:
+      - me
+  /me/blocks:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/models.BlockedUser'
+              type: array
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Mis usuarios bloqueados
+      tags:
+      - me
+    post:
+      consumes:
+      - application/json
+      description: 'No se revela el identificador del usuario: se indica la valoración.'
+      parameters:
+      - description: Valoración
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/models.BlockRequest'
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: Bloquear al autor de una valoración
+      tags:
+      - me
+  /me/blocks/{userId}:
+    delete:
+      parameters:
+      - description: ID del usuario bloqueado (de GET /me/blocks)
+        in: path
+        name: userId
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: Desbloquear a un usuario
+      tags:
+      - me
+  /me/export:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/repositories.AccountExport'
+      security:
+      - BearerAuth: []
+      summary: Exportar mis datos (JSON)
+      tags:
+      - me
+  /me/fit:
+    get:
+      description: place_ids=1,2,3 (máximo 100). Los identificadores de lugar no revelan
+        necesidades; estas las lee el servidor.
+      parameters:
+      - description: IDs de lugar separados por coma
+        in: query
+        name: place_ids
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/models.FitResult'
+              type: array
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 'Apto para mí: resultados para varias fichas (listas y mapa)'
+      tags:
+      - fit
+  /me/password:
+    post:
+      consumes:
+      - application/json
+      description: Exige la contraseña actual, revoca todas las sesiones y devuelve
+        una sesión nueva para el dispositivo actual.
+      parameters:
+      - description: Contraseñas
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/models.ChangePasswordRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.TokenPair'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Cambiar contraseña
+      tags:
+      - me
+  /me/places/{id}/fit:
+    get:
+      description: 'Resultado personalizado (Encaja contigo / Con reservas / No encaja
+        / Faltan datos) con motivos. Requiere consentimiento vigente; si no, available=false.
+        Cache-Control: no-store.'
+      parameters:
+      - description: ID del lugar
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              $ref: '#/definitions/models.FitResult'
+            type: object
+      security:
+      - BearerAuth: []
+      summary: 'Apto para mí: resultado para un lugar'
+      tags:
+      - fit
   /me/profile:
     delete:
       description: Borra necesidades y retira el consentimiento.
@@ -686,6 +1778,49 @@ paths:
       summary: Fijar perfil funcional
       tags:
       - profile
+  /me/profile/priorities:
+    delete:
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: Restablecer las prioridades a las de serie
+      tags:
+      - fit
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              $ref: '#/definitions/models.PrioritiesResponse'
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Prioridades por criterio (imprescindible / preferible / no me afecta)
+      tags:
+      - fit
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Prioridad
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/models.SetPriorityRequest'
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: Cambiar la prioridad de un criterio
+      tags:
+      - fit
   /me/saved-places:
     get:
       description: Lista los sitios guardados (favoritos) con su estado de accesibilidad
@@ -793,6 +1928,180 @@ paths:
       summary: Guarda un sitio
       tags:
       - saved-places
+  /me/verify-email/resend:
+    post:
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: Accepted
+          schema:
+            $ref: '#/definitions/models.MessageResponse'
+      security:
+      - BearerAuth: []
+      summary: Reenviar el correo de verificación
+      tags:
+      - me
+  /moderation/log:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/models.ModerationActionView'
+              type: array
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Registro de decisiones de moderación
+      tags:
+      - moderation
+  /moderation/places:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/models.PendingPlace'
+              type: array
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Lugares pendientes de verificar
+      tags:
+      - moderation
+  /moderation/places/{id}/decision:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID del lugar
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Decisión
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/models.PlaceDecisionRequest'
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: Verificar o rechazar un lugar pendiente
+      tags:
+      - moderation
+  /moderation/reports:
+    get:
+      parameters:
+      - default: open
+        description: open|resolved|dismissed
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/models.ReportView'
+              type: array
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Cola de denuncias
+      tags:
+      - moderation
+  /moderation/reports/{id}/resolve:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: ID de la denuncia
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Acción
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/models.ResolveReportRequest'
+      responses:
+        "204":
+          description: No Content
+      security:
+      - BearerAuth: []
+      summary: Resolver una denuncia (ocultar o descartar)
+      tags:
+      - moderation
+  /places:
+    get:
+      description: 'Los filtros se aplican en SQL antes de paginar: total, limit y
+        offset son correctos.'
+      parameters:
+      - description: Texto
+        in: query
+        name: search
+        type: string
+      - default: 20
+        description: Página
+        in: query
+        name: limit
+        type: integer
+      - default: 0
+        description: Desplazamiento
+        in: query
+        name: offset
+        type: integer
+      - description: 'Criterios (claves) que deben estar en verde: ''a.b,c.d'' = Y;
+          ''a.b|c.d'' = O dentro de un grupo'
+        in: query
+        name: criteria
+        type: string
+      - description: Admite también criterios en amarillo (parciales)
+        in: query
+        name: include_partial
+        type: boolean
+      - description: Solo datos confirmados (mínimo de respuestas y recientes, configurables)
+        in: query
+        name: confirmed_only
+        type: boolean
+      - description: 'Categorías separadas por coma: restaurant,cafe,hotel,museum,theater,library,shop,mall,hospital,pharmacy,park,transport,other'
+        in: query
+        name: category
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/models.PlaceListResult'
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Lista de lugares (paginada, con filtros)
+      tags:
+      - places
   /places/{id}/next-question:
     get:
       description: Devuelve el criterio de mayor valor para (place, user); vacio si
@@ -885,6 +2194,50 @@ paths:
       summary: Crea un lugar comunitario pendiente de moderacion
       tags:
       - places
+  /places/filter-suggestions:
+    get:
+      description: 'Devuelve alternativas ordenadas para relajar los filtros activos
+        (incluir parciales, quitar confirmados, criterios o categorías). La lista
+        no consulta lugares: el cliente la pide cuando una búsqueda filtrada vuelve
+        vacía.'
+      parameters:
+      - description: 'Criterios (claves) que deben estar en verde: ''a.b,c.d'' = Y;
+          ''a.b|c.d'' = O dentro de un grupo'
+        in: query
+        name: criteria
+        type: string
+      - description: Admite también criterios en amarillo (parciales)
+        in: query
+        name: include_partial
+        type: boolean
+      - description: Solo datos confirmados (mínimo de respuestas y recientes, configurables)
+        in: query
+        name: confirmed_only
+        type: boolean
+      - description: Categorías separadas por coma
+        in: query
+        name: category
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/models.FilterSuggestion'
+              type: array
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Sugerencias para relajar filtros sin resultados
+      tags:
+      - places
   /places/from-catalog:
     post:
       consumes:
@@ -959,6 +2312,23 @@ paths:
         in: query
         name: limit
         type: integer
+      - description: 'Criterios (claves) que deben estar en verde: ''a.b,c.d'' = Y;
+          ''a.b|c.d'' = O dentro de un grupo'
+        in: query
+        name: criteria
+        type: string
+      - description: Admite también criterios en amarillo (parciales)
+        in: query
+        name: include_partial
+        type: boolean
+      - description: Solo datos confirmados (mínimo de respuestas y recientes, configurables)
+        in: query
+        name: confirmed_only
+        type: boolean
+      - description: 'Categorías separadas por coma: restaurant,cafe,hotel,museum,theater,library,shop,mall,hospital,pharmacy,park,transport,other'
+        in: query
+        name: category
+        type: string
       produces:
       - application/json
       responses:
@@ -983,6 +2353,68 @@ paths:
               type: string
             type: object
       summary: Lugares en el mapa
+      tags:
+      - places
+  /places/nearby:
+    get:
+      parameters:
+      - description: Latitud
+        in: query
+        name: lat
+        required: true
+        type: number
+      - description: Longitud
+        in: query
+        name: lng
+        required: true
+        type: number
+      - description: Radio en km
+        in: query
+        name: radius
+        type: number
+      - description: Página
+        in: query
+        name: limit
+        type: integer
+      - description: Desplazamiento
+        in: query
+        name: offset
+        type: integer
+      - description: 'Criterios (claves) que deben estar en verde: ''a.b,c.d'' = Y;
+          ''a.b|c.d'' = O dentro de un grupo'
+        in: query
+        name: criteria
+        type: string
+      - description: Admite también criterios en amarillo (parciales)
+        in: query
+        name: include_partial
+        type: boolean
+      - description: Solo datos confirmados (mínimo de respuestas y recientes, configurables)
+        in: query
+        name: confirmed_only
+        type: boolean
+      - description: 'Categorías separadas por coma: restaurant,cafe,hotel,museum,theater,library,shop,mall,hospital,pharmacy,park,transport,other'
+        in: query
+        name: category
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/models.PlaceWithDistance'
+              type: array
+            type: object
+        "400":
+          description: Bad Request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Lugares valorados cercanos (con filtros)
       tags:
       - places
   /places/resolve-link:
@@ -1046,6 +2478,24 @@ paths:
         in: query
         name: limit
         type: integer
+      - description: 'Criterios (claves) que deben estar en verde: ''a.b,c.d'' = Y;
+          ''a.b|c.d'' = O dentro de un grupo. Solo se aplican a lugares locales con
+          datos de accesibilidad'
+        in: query
+        name: criteria
+        type: string
+      - description: Admite también criterios en amarillo (parciales)
+        in: query
+        name: include_partial
+        type: boolean
+      - description: Solo datos confirmados (mínimo de respuestas y recientes, configurables)
+        in: query
+        name: confirmed_only
+        type: boolean
+      - description: 'Categorías separadas por coma: restaurant,cafe,hotel,museum,theater,library,shop,mall,hospital,pharmacy,park,transport,other'
+        in: query
+        name: category
+        type: string
       produces:
       - application/json
       responses:
@@ -1072,6 +2522,52 @@ paths:
       summary: Busca lugares por texto
       tags:
       - places
+  /places/sitemap:
+    get:
+      description: Solo lugares verificados con datos reales de accesibilidad. Pensado
+        para generar sitemap.xml.
+      parameters:
+      - description: Máximo (por defecto 1000, máx. 5000)
+        in: query
+        name: limit
+        type: integer
+      - description: Desplazamiento
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            additionalProperties:
+              items:
+                $ref: '#/definitions/repositories.SitemapEntry'
+              type: array
+            type: object
+      summary: Lugares indexables (sitemap)
+      tags:
+      - places
+  /reports:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Denuncia
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/models.ReportRequest'
+      responses:
+        "202":
+          description: Accepted
+      security:
+      - BearerAuth: []
+      summary: Denunciar un comentario, foto o lugar
+      tags:
+      - reports
   /submissions:
     put:
       consumes:
