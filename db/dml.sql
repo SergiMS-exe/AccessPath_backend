@@ -392,3 +392,14 @@ FROM criterion c CROSS JOIN (VALUES
 ) AS v(label, ev, qv, un, so)
 WHERE c.key = 'movilidad_interior.ascensor'
   AND NOT EXISTS (SELECT 1 FROM answer_option ao WHERE ao.criterion_id = c.id);
+
+-- =========================================================================
+-- Resultado explicito de cada opcion (favorable | parcial | desfavorable |
+-- sin_dato). Idempotente: la regla vive en accesspath.option_outcome()
+-- (migracion 000020), que tambien usa la migracion para los datos existentes.
+-- =========================================================================
+UPDATE answer_option o
+   SET outcome = accesspath.option_outcome(c.key, o.exists_value, o.quality_value, o.is_unsure)
+  FROM criterion c
+ WHERE c.id = o.criterion_id
+   AND o.outcome IS DISTINCT FROM accesspath.option_outcome(c.key, o.exists_value, o.quality_value, o.is_unsure);

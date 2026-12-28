@@ -1,0 +1,12 @@
+{
+  "_comment": "Criterios IMPRESCINDIBLES por defecto para cada necesidad (propuesta inicial, a validar con usuarios). El resto de criterios con la etiqueta de la necesidad son PREFERIBLES. Editable sin recompilar; ruta via NEEDS_CONFIG_PATH.",
+  "essentials": {
+    "silla": ["acceso.entrada", "acceso.puerta", "movilidad_interior.circulacion", "aseos.existe"],
+    "movilidad_reducida": ["acceso.entrada", "movilidad_interior.circulacion"],
+    "ceguera": ["ceguera.perro_guia"],
+    "baja_vision": ["sensorial_env.luz"],
+    "auditiva": ["auditiva.avisos_visuales"],
+    "sensorial": ["sensorial_env.ruido"],
+    "cognitiva": ["sensorial_env.espacio_tranquilo"]
+  }
+}
