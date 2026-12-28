@@ -299,3 +299,30 @@ func TestUserID_WrongTypeReturnsFalse(t *testing.T) {
 	assert.False(t, ok)
 	assert.Equal(t, int64(0), uid)
 }
+
+func TestAuthWithSessions_RevokedSessionRejected(t *testing.T) {
+	secret := "test-secret-for-session-middleware-32chars"
+	tok, err := token.IssueSessionAccessToken(secret, "ana@example.com", "sess-1")
+	require.NoError(t, err)
+	legacy, err := token.IssueAccessToken(secret, "ana@example.com")
+	require.NoError(t, err)
+
+	active := true
+	r := gin.New()
+	r.GET("/me", middleware.AuthWithSessions(secret,
+		func(context.Context, string) (int64, error) { return 1, nil },
+		func(_ context.Context, sid string) (bool, error) { return active && sid == "sess-1", nil }),
+		func(c *gin.Context) { c.Status(http.StatusOK) })
+
+	do := func(tk string) int {
+		req := httptest.NewRequest(http.MethodGet, "/me", nil)
+		req.Header.Set("Authorization", "Bearer "+tk)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w.Code
+	}
+	assert.Equal(t, http.StatusOK, do(tok))
+	assert.Equal(t, http.StatusOK, do(legacy), "tokens anteriores sin sid siguen valiendo hasta caducar")
+	active = false
+	assert.Equal(t, http.StatusUnauthorized, do(tok), "sesion revocada => 401 aunque el token no haya caducado")
+}

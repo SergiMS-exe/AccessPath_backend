@@ -60,7 +60,7 @@ func TestUserService_Register_EmailTakenReturnsSentinel(t *testing.T) {
 	svc := newUserSvc(t, repo)
 
 	u, err := svc.Register(context.Background(), models.CreateUserRequest{
-		Email: "a@b.com", Password: "abcdef",
+		Email: "a@b.com", Password: "abcdefghij",
 	})
 
 	require.Error(t, err)
@@ -81,13 +81,14 @@ func TestUserService_Register_AutoGeneratesUsernameWhenEmpty(t *testing.T) {
 	svc := newUserSvc(t, repo)
 
 	u, err := svc.Register(context.Background(), models.CreateUserRequest{
-		Email: "juan@example.com", Password: "abcdef",
+		Email: "juan@example.com", Password: "abcdefghij",
 	})
 
 	require.NoError(t, err)
 	assert.NotEmpty(t, u.Username)
 	assert.NotEmpty(t, capturedReq.Username)
-	assert.Contains(t, capturedReq.Username, "juan.")
+	assert.Regexp(t, `^usuario-[a-z0-9]{6}$`, capturedReq.Username)
+	assert.NotContains(t, capturedReq.Username, "juan", "el alias no debe derivarse del email")
 }
 
 func TestUserService_Register_RespectsClientUsername(t *testing.T) {
@@ -105,7 +106,7 @@ func TestUserService_Register_RespectsClientUsername(t *testing.T) {
 	_, err := svc.Register(context.Background(), models.CreateUserRequest{
 		Username: "custom_name",
 		Email:    "a@b.com",
-		Password: "abcdef",
+		Password: "abcdefghij",
 	})
 
 	require.NoError(t, err)
@@ -126,11 +127,11 @@ func TestUserService_Register_HashesPassword(t *testing.T) {
 	svc := newUserSvc(t, repo)
 
 	_, err := svc.Register(context.Background(), models.CreateUserRequest{
-		Email: "a@b.com", Password: "abcdef",
+		Email: "a@b.com", Password: "abcdefghij",
 	})
 
 	require.NoError(t, err)
-	assert.NotEqual(t, "abcdef", capturedHash, "password debe estar hasheada, no en plano")
+	assert.NotEqual(t, "abcdefghij", capturedHash, "password debe estar hasheada, no en plano")
 	assert.GreaterOrEqual(t, len(capturedHash), 50, "bcrypt genera hashes >= 50 chars")
 }
 
@@ -145,7 +146,7 @@ func TestUserService_Register_HappyPath(t *testing.T) {
 	svc := newUserSvc(t, repo)
 
 	u, err := svc.Register(context.Background(), models.CreateUserRequest{
-		Email: "a@b.com", Password: "abcdef",
+		Email: "a@b.com", Password: "abcdefghij",
 	})
 
 	require.NoError(t, err)
@@ -162,7 +163,7 @@ func TestUserService_Login_EmailNotFoundReturnsInvalidCredentials(t *testing.T) 
 	svc := newUserSvc(t, repo)
 
 	u, err := svc.Login(context.Background(), models.LoginRequest{
-		Email: "a@b.com", Password: "abcdef",
+		Email: "a@b.com", Password: "abcdefghij",
 	})
 
 	require.Error(t, err)

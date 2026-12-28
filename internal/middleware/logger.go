@@ -2,32 +2,20 @@ package middleware
 
 import (
 	"log/slog"
+	"net"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 )
-
-// sensitiveQueryKeys son query params que NUNCA deben aparecer en logs. Sus
-// valores se reemplazan por "[REDACTED]" en la URL que se loguea.
-var sensitiveQueryKeys = map[string]bool{
-	"password":     true,
-	"token":        true,
-	"refresh":      true,
-	"session":      true,
-	"sessiontoken": true,
-	"apikey":       true,
-	"api_key":      true,
-	"secret":       true,
-}
 
 // Logger emite una linea estructurada por peticion con method, path, status,
 // latencia y request id (si el middleware RequestID() se registro antes). El
 // nivel sigue el codigo HTTP: 5xx=ERROR, 4xx=WARN, resto=INFO.
 //
 // Importante: NO loguea headers ni body (Authorization, payloads, etc).
-// Los query params sensibles (password, token, etc.) se redactan a [REDACTED].
+// Privacidad: no se registra el query string (coordenadas, busquedas, tokens) y
+// la IP se reduce (ver ReduceIP). Retencion: docs/RETENCION_LOGS.md.
 func Logger() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
@@ -42,7 +30,7 @@ func Logger() gin.HandlerFunc {
 			slog.String("path", sanitizePath(c.Request.URL)),
 			slog.Int("status", status),
 			slog.Int64("latency_ms", latency.Milliseconds()),
-			slog.String("client_ip", c.ClientIP()),
+			slog.String("client_net", ReduceIP(c.ClientIP())),
 			slog.String("request_id", c.GetString("request_id")),
 		)
 	}
@@ -58,22 +46,21 @@ func levelForStatus(status int) slog.Level {
 	return slog.LevelInfo
 }
 
-// sanitizePath devuelve path + query con los valores sensibles redactados.
+// sanitizePath devuelve SOLO la ruta: el query string se descarta por completo
+// porque puede llevar coordenadas (lat, lng), textos de busqueda o tokens.
 func sanitizePath(u *url.URL) string {
-	if u.RawQuery == "" {
-		return u.Path
+	return u.Path
+}
+
+// ReduceIP trunca la IP para el log: IPv4 a /24 (ultimo octeto a 0) e IPv6 a
+// /48. Sirve para diagnostico de red sin identificar a una persona concreta.
+func ReduceIP(raw string) string {
+	ip := net.ParseIP(raw)
+	if ip == nil {
+		return ""
 	}
-	values := u.Query()
-	redacted := false
-	for k, vs := range values {
-		if sensitiveQueryKeys[strings.ToLower(k)] {
-			values[k] = []string{"[REDACTED]"}
-			redacted = true
-		}
-		_ = vs
+	if v4 := ip.To4(); v4 != nil {
+		return v4.Mask(net.CIDRMask(24, 32)).String()
 	}
-	if !redacted {
-		return u.Path + "?" + u.RawQuery
-	}
-	return u.Path + "?" + values.Encode()
+	return ip.Mask(net.CIDRMask(48, 128)).String()
 }

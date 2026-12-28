@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"accesspath/pkg/apperr"
+	"accesspath/pkg/ratelimit"
 
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
@@ -16,27 +17,31 @@ import (
 // por usuario autenticado).
 type KeyFunc func(c *gin.Context) string
 
-// rateLimitScript incrementa el contador y fija el TTL en una sola operacion
-// atomica. Asi evitamos la ventana en la que INCR se ejecuta pero EXPIRE no
-// (dejando una key eterna que bloquea al usuario para siempre).
-var rateLimitScript = redis.NewScript(`
-local current = redis.call('INCR', KEYS[1])
-if current == 1 then
-    redis.call('PEXPIRE', KEYS[1], ARGV[1])
-end
-return current
-`)
-
 // RateLimit aplica un limite fijo de `limit` requests por ventana `window`.
 // Backend: Redis (script Lua atomico). Si Redis es nil, falla la conexion o el
 // comando, el middleware hace fail-open (deja pasar) para no degradar el
-// servicio si Redis cae.
+// servicio si Redis cae. Para autenticacion usar RateLimitStrict.
 //
 // La key incluye ruta, identificador, limite y ventana para que endpoints
 // distintos (o limites distintos) no compartan contador.
 func RateLimit(rdb *redis.Client, key KeyFunc, limit int, window time.Duration) gin.HandlerFunc {
+	if rdb == nil {
+		return RateLimitStore(nil, key, limit, window)
+	}
+	return RateLimitStore(ratelimit.NewRedisStore(rdb), key, limit, window)
+}
+
+// RateLimitStrict es como RateLimit pero, si Redis no esta disponible, sigue
+// aplicando el limite con un contador en memoria del proceso (login, registro,
+// refresh y recuperacion de contrasena nunca quedan sin limite).
+func RateLimitStrict(store ratelimit.Store, key KeyFunc, limit int, window time.Duration) gin.HandlerFunc {
+	return RateLimitStore(store, key, limit, window)
+}
+
+// RateLimitStore es la implementacion comun. Con store == nil hace fail-open.
+func RateLimitStore(store ratelimit.Store, key KeyFunc, limit int, window time.Duration) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if rdb == nil || key == nil || limit <= 0 || window <= 0 {
+		if store == nil || key == nil || limit <= 0 || window <= 0 {
 			c.Next()
 			return
 		}
@@ -52,9 +57,9 @@ func RateLimit(rdb *redis.Client, key KeyFunc, limit int, window time.Duration) 
 
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
 		defer cancel()
-		count, err := rateLimitScript.Run(ctx, rdb, []string{k}, window.Milliseconds()).Int64()
+		count, err := store.Incr(ctx, k, window)
 		if err != nil {
-			// Fail-open: si Redis falla, dejamos pasar para no romper el servicio.
+			// Fail-open: si el backend falla, dejamos pasar.
 			c.Next()
 			return
 		}
@@ -62,7 +67,6 @@ func RateLimit(rdb *redis.Client, key KeyFunc, limit int, window time.Duration) 
 		if count > int64(limit) {
 			ae := apperr.TooManyRequests(opFromFullPath(c))
 			ae.UserMessage = "Demasiadas solicitudes. Vuelve a intentarlo en unos minutos."
-			// Headers estandar para que clientes inteligentes sepan el cooldown.
 			c.Header("Retry-After", RetryAfterSeconds(window))
 			apperr.RespondInternal(c, ae)
 			c.Abort()

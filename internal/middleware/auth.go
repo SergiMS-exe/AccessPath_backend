@@ -22,8 +22,18 @@ func Auth(jwtSecret string, resolvers ...EmailResolver) gin.HandlerFunc {
 	if len(resolvers) > 0 {
 		resolve = resolvers[0]
 	}
+	return AuthWithSessions(jwtSecret, resolve, nil)
+}
+
+// SessionValidator indica si la sesion de servidor sigue activa (no revocada
+// ni caducada). Los access tokens emitidos antes de existir las sesiones no
+// llevan sid y se aceptan hasta que caducan (1 h).
+type SessionValidator func(ctx context.Context, sessionID string) (bool, error)
+
+// AuthWithSessions es Auth con comprobacion de sesion revocada.
+func AuthWithSessions(jwtSecret string, resolve EmailResolver, validate SessionValidator) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		email, userID, ok := authenticateBearer(c, jwtSecret, resolve)
+		email, userID, ok := authenticateBearer(c, jwtSecret, resolve, validate)
 		if !ok {
 			return
 		}
@@ -35,10 +45,47 @@ func Auth(jwtSecret string, resolvers ...EmailResolver) gin.HandlerFunc {
 	}
 }
 
+// OptionalAuth identifica al usuario si hay un Bearer valido, pero nunca
+// rechaza la peticion: pensado para rutas publicas que muestran mas datos a su
+// propietario (p. ej. un lugar pendiente a su autor).
+func OptionalAuth(jwtSecret string, resolve EmailResolver, validate SessionValidator) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		h := c.GetHeader("Authorization")
+		parts := strings.Split(h, " ")
+		if len(parts) != 2 || parts[0] != "Bearer" {
+			c.Next()
+			return
+		}
+		claims, err := token.ParseToken(jwtSecret, parts[1])
+		if err != nil {
+			c.Next()
+			return
+		}
+		if tt, _ := claims[token.ClaimType].(string); tt == token.TypeRefresh {
+			c.Next()
+			return
+		}
+		if sid, _ := claims[token.ClaimSession].(string); sid != "" && validate != nil {
+			if ok, err := validate(c.Request.Context(), sid); err != nil || !ok {
+				c.Next()
+				return
+			}
+		}
+		email, _ := claims[token.ClaimEmail].(string)
+		if resolve != nil && email != "" {
+			if uid, err := resolve(c.Request.Context(), strings.ToLower(strings.TrimSpace(email))); err == nil && uid > 0 {
+				c.Set("user_id", uid)
+				c.Set("email", strings.ToLower(strings.TrimSpace(email)))
+			}
+		}
+		c.Next()
+	}
+}
+
 // authenticateBearer valida la cabecera Authorization y devuelve el email (y
 // el user_id si hay resolver). En caso de fallo emite la respuesta 401 con un
 // unico punto de salida reutilizable.
-func authenticateBearer(c *gin.Context, jwtSecret string, resolve EmailResolver) (string, int64, bool) {
+func authenticateBearer(c *gin.Context, jwtSecret string, resolve EmailResolver, validate SessionValidator) (string, int64, bool) {
 	authHeader := c.GetHeader("Authorization")
 	if authHeader == "" {
 		rejectAuth(c, "token requerido")
@@ -66,6 +113,14 @@ func authenticateBearer(c *gin.Context, jwtSecret string, resolve EmailResolver)
 	if email == "" {
 		rejectAuth(c, "token inválido")
 		return "", 0, false
+	}
+
+	if sid, _ := claims[token.ClaimSession].(string); sid != "" && validate != nil {
+		active, err := validate(c.Request.Context(), sid)
+		if err != nil || !active {
+			rejectAuth(c, "sesión no válida")
+			return "", 0, false
+		}
 	}
 
 	var userID int64
@@ -112,4 +167,27 @@ func Email(c *gin.Context) (string, bool) {
 	}
 	email, ok := raw.(string)
 	return email, ok && email != ""
+}
+
+// ModeratorCheck indica si el usuario tiene rol de moderador (consulta BD).
+type ModeratorCheck func(ctx context.Context, userID int64) (bool, error)
+
+// RequireModerator exige el rol de moderador, comprobado en servidor en cada
+// peticion (el rol nunca viaja en el token). Debe ir detras de Auth.
+func RequireModerator(check ModeratorCheck) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		uid, ok := UserID(c)
+		if !ok || uid <= 0 {
+			response.Unauthorized(c, "token requerido")
+			c.Abort()
+			return
+		}
+		is, err := check(c.Request.Context(), uid)
+		if err != nil || !is {
+			// 404 para no revelar que existe el panel.
+			c.AbortWithStatus(404)
+			return
+		}
+		c.Next()
+	}
 }

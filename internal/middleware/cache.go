@@ -6,6 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net/url"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -32,7 +35,7 @@ func Cache(client *redis.Client, prefix string) gin.HandlerFunc {
 			return
 		}
 
-		key := prefix + ":" + hashKey(c.Request.URL.RequestURI())
+		key := prefix + ":" + hashKey(CanonicalRequestURI(c.Request.URL))
 
 		if raw, err := client.Get(c.Request.Context(), key).Result(); err == nil {
 			var cached cachedResponse
@@ -101,4 +104,45 @@ func SetCache(client *redis.Client, key string, data any, ttl time.Duration) err
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	return client.Set(ctx, key, payload, ttl).Err()
+}
+
+// CanonicalRequestURI devuelve path + query con parametros y valores ordenados:
+// la misma busqueda con filtros en otro orden usa la misma clave de cache.
+// Los parametros de lista separados por coma (criteria, category) tambien se
+// ordenan. La clave incluye TODOS los filtros.
+func CanonicalRequestURI(u *url.URL) string {
+	q := u.Query()
+	keys := make([]string, 0, len(q))
+	for k := range q {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	b.WriteString(u.Path)
+	first := true
+	for _, k := range keys {
+		vals := append([]string(nil), q[k]...)
+		if k == "criteria" || k == "category" {
+			var parts []string
+			for _, v := range vals {
+				parts = append(parts, strings.Split(v, ",")...)
+			}
+			sort.Strings(parts)
+			vals = []string{strings.Join(parts, ",")}
+		} else {
+			sort.Strings(vals)
+		}
+		for _, v := range vals {
+			if first {
+				b.WriteByte('?')
+				first = false
+			} else {
+				b.WriteByte('&')
+			}
+			b.WriteString(url.QueryEscape(k))
+			b.WriteByte('=')
+			b.WriteString(url.QueryEscape(v))
+		}
+	}
+	return b.String()
 }

@@ -31,6 +31,51 @@ var serviceErrorMappings = []serviceErrorMapping{
 		},
 	},
 	{
+		target: services.ErrFitConsentRequired,
+		matcher: func(t error) bool {
+			return errors.Is(t, services.ErrFitConsentRequired)
+		},
+		build: func(op string, _ error) *apperr.AppError {
+			return apperr.Forbidden(op, "Necesitas dar tu consentimiento para usar el perfil de necesidades.")
+		},
+	},
+	{
+		target: services.ErrTooManyAttempts,
+		matcher: func(t error) bool {
+			return errors.Is(t, services.ErrTooManyAttempts)
+		},
+		build: func(op string, _ error) *apperr.AppError {
+			return apperr.TooManyRequests(op)
+		},
+	},
+	{
+		target: services.ErrInvalidRefresh,
+		matcher: func(t error) bool {
+			return errors.Is(t, services.ErrInvalidRefresh)
+		},
+		build: func(op string, _ error) *apperr.AppError {
+			return apperr.Unauthorized(op, "sesión no válida")
+		},
+	},
+	{
+		target: services.ErrInvalidUserToken,
+		matcher: func(t error) bool {
+			return errors.Is(t, services.ErrInvalidUserToken)
+		},
+		build: func(op string, _ error) *apperr.AppError {
+			return apperr.BadRequest(op, "auth.invalid_token", "El enlace no es válido o ha caducado.")
+		},
+	},
+	{
+		target: services.ErrAliasTaken,
+		matcher: func(t error) bool {
+			return errors.Is(t, services.ErrAliasTaken)
+		},
+		build: func(op string, _ error) *apperr.AppError {
+			return apperr.BadRequest(op, "account.alias_taken", "Ese alias ya está en uso.")
+		},
+	},
+	{
 		target: services.ErrEmailAlreadyUsed,
 		matcher: func(t error) bool {
 			return errors.Is(t, services.ErrEmailAlreadyUsed)

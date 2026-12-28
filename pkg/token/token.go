@@ -12,6 +12,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -156,4 +157,34 @@ func deriveKey(secret string) []byte {
 
 func normalizeEmail(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
+}
+
+// ClaimSession identifica la sesion de servidor a la que pertenece un access
+// token. Los tokens antiguos no lo llevan.
+const ClaimSession = "sid"
+
+// IssueSessionAccessToken emite un access token ligado a una sesion.
+func IssueSessionAccessToken(secret, email, sessionID string) (string, error) {
+	return IssueToken(secret, jwt.MapClaims{
+		ClaimEmail:   normalizeEmail(email),
+		ClaimSession: sessionID,
+		"exp":        time.Now().Add(AccessTTL).Unix(),
+	})
+}
+
+// NewOpaque genera un token aleatorio de 256 bits (base64url) y su hash
+// SHA-256 en hexadecimal. Solo el hash se guarda en servidor.
+func NewOpaque() (raw, hash string, err error) {
+	b := make([]byte, 32)
+	if _, err = io.ReadFull(rand.Reader, b); err != nil {
+		return "", "", fmt.Errorf("token: random: %w", err)
+	}
+	raw = base64.RawURLEncoding.EncodeToString(b)
+	return raw, HashOpaque(raw), nil
+}
+
+// HashOpaque devuelve el SHA-256 hexadecimal de un token opaco.
+func HashOpaque(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
 }

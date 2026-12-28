@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -37,260 +38,247 @@ func userDo(r *gin.Engine, method, path, body string) *httptest.ResponseRecorder
 	return w
 }
 
-// --- Register -------------------------------------------------------------
+// --- Register (heredado) --------------------------------------------------
 
-func TestUserHandler_Register_InvalidJSONReturns400(t *testing.T) {
-	h := handlers.NewUserHandler(&fakes.SvcUser{}, testJWTSecret)
-	r := gin.New()
-	r.POST("/auth/register", h.Register)
-
-	w := userDo(r, http.MethodPost, "/auth/register", `{`)
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+func newAuthRouter(auth *fakes.SvcAuth, svc *fakes.SvcUser) (*gin.Engine, *handlers.UserHandler) {
+	h := handlers.NewUserHandler(svc, auth)
+	return gin.New(), h
 }
 
-func TestUserHandler_Register_EmailRequiredReturns400(t *testing.T) {
-	h := handlers.NewUserHandler(&fakes.SvcUser{}, testJWTSecret)
-	r := gin.New()
+func TestUserHandler_Register_InvalidJSONReturns400(t *testing.T) {
+	r, h := newAuthRouter(&fakes.SvcAuth{}, &fakes.SvcUser{})
 	r.POST("/auth/register", h.Register)
-
-	w := userDo(r, http.MethodPost, "/auth/register",
-		`{"username":"u","password":"abcdef"}`)
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, http.StatusBadRequest, userDo(r, http.MethodPost, "/auth/register", `{`).Code)
 }
 
 func TestUserHandler_Register_ShortPasswordReturns400(t *testing.T) {
-	h := handlers.NewUserHandler(&fakes.SvcUser{}, testJWTSecret)
-	r := gin.New()
+	r, h := newAuthRouter(&fakes.SvcAuth{}, &fakes.SvcUser{})
 	r.POST("/auth/register", h.Register)
-
-	w := userDo(r, http.MethodPost, "/auth/register",
-		`{"email":"a@b.com","password":"123"}`)
-
+	// 9 caracteres: por debajo del minimo de 10.
+	w := userDo(r, http.MethodPost, "/auth/register", `{"email":"a@b.com","password":"123456789"}`)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
 func TestUserHandler_Register_EmailTakenReturns400(t *testing.T) {
-	svc := &fakes.SvcUser{}
-	svc.RegisterFn = func(_ context.Context, _ models.CreateUserRequest) (*models.User, error) {
+	auth := &fakes.SvcAuth{LegacyRegisterFn: func(context.Context, models.CreateUserRequest) (*models.LoginResponse, error) {
 		return nil, services.ErrEmailAlreadyUsed
-	}
-	h := handlers.NewUserHandler(svc, testJWTSecret)
-	r := gin.New()
+	}}
+	r, h := newAuthRouter(auth, &fakes.SvcUser{})
 	r.POST("/auth/register", h.Register)
-
-	w := userDo(r, http.MethodPost, "/auth/register",
-		`{"email":"juan@example.com","password":"abcdef"}`)
-
+	w := userDo(r, http.MethodPost, "/auth/register", `{"email":"juan@example.com","password":"abcdefghij"}`)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
-	env := decodeEnvelope(t, w.Body.Bytes())
-	assert.Contains(t, env.Error, "email")
 }
 
 func TestUserHandler_Register_HappyPathReturns201WithTokens(t *testing.T) {
-	svc := &fakes.SvcUser{}
-	svc.RegisterFn = func(_ context.Context, req models.CreateUserRequest) (*models.User, error) {
-		return &models.User{ID: 7, Username: req.Username, Email: req.Email}, nil
-	}
-	h := handlers.NewUserHandler(svc, testJWTSecret)
-	r := gin.New()
+	auth := &fakes.SvcAuth{LegacyRegisterFn: func(_ context.Context, req models.CreateUserRequest) (*models.LoginResponse, error) {
+		return &models.LoginResponse{Token: "a", RefreshToken: "r", User: models.User{ID: 7, Email: req.Email}}, nil
+	}}
+	r, h := newAuthRouter(auth, &fakes.SvcUser{})
 	r.POST("/auth/register", h.Register)
-
-	w := userDo(r, http.MethodPost, "/auth/register",
-		`{"username":"juan","email":"juan@example.com","password":"abcdef"}`)
-
+	w := userDo(r, http.MethodPost, "/auth/register", `{"email":"juan@example.com","password":"abcdefghij"}`)
 	assert.Equal(t, http.StatusCreated, w.Code)
-	var body struct {
-		Token        string `json:"token"`
-		RefreshToken string `json:"refresh_token"`
-		User         models.User
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	assert.NotEmpty(t, body.Token)
-	assert.NotEmpty(t, body.RefreshToken)
+	assert.Contains(t, w.Body.String(), `"refresh_token":"r"`)
+}
+
+// --- Signup (neutro) ------------------------------------------------------
+
+func TestUserHandler_Signup_NeutralResponseRegardlessOfService(t *testing.T) {
+	auth := &fakes.SvcAuth{SignupFn: func(context.Context, models.SignupRequest) error { return nil }}
+	r, h := newAuthRouter(auth, &fakes.SvcUser{})
+	r.POST("/auth/signup", h.Signup)
+	w := userDo(r, http.MethodPost, "/auth/signup", `{"email":"a@b.com","password":"abcdefghij"}`)
+	assert.Equal(t, http.StatusAccepted, w.Code)
+	assert.NotContains(t, w.Body.String(), "token")
+}
+
+func TestUserHandler_Signup_ShortPasswordReturns400(t *testing.T) {
+	r, h := newAuthRouter(&fakes.SvcAuth{}, &fakes.SvcUser{})
+	r.POST("/auth/signup", h.Signup)
+	w := userDo(r, http.MethodPost, "/auth/signup", `{"email":"a@b.com","password":"corta"}`)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
 // --- Login ----------------------------------------------------------------
 
 func TestUserHandler_Login_InvalidJSONReturns400(t *testing.T) {
-	h := handlers.NewUserHandler(&fakes.SvcUser{}, testJWTSecret)
-	r := gin.New()
+	r, h := newAuthRouter(&fakes.SvcAuth{}, &fakes.SvcUser{})
 	r.POST("/auth/login", h.Login)
-
-	w := userDo(r, http.MethodPost, "/auth/login", `not-json`)
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, http.StatusBadRequest, userDo(r, http.MethodPost, "/auth/login", `{`).Code)
 }
 
-func TestUserHandler_Login_EmailRequiredReturns400(t *testing.T) {
-	h := handlers.NewUserHandler(&fakes.SvcUser{}, testJWTSecret)
-	r := gin.New()
+func TestUserHandler_Login_AcceptsShortLegacyPassword(t *testing.T) {
+	auth := &fakes.SvcAuth{LoginFn: func(context.Context, models.LoginRequest, string) (*models.LoginResponse, error) {
+		return &models.LoginResponse{Token: "a", RefreshToken: "r"}, nil
+	}}
+	r, h := newAuthRouter(auth, &fakes.SvcUser{})
 	r.POST("/auth/login", h.Login)
-
-	w := userDo(r, http.MethodPost, "/auth/login", `{"password":"abcdef"}`)
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
+	// Cuentas antiguas con contrasena de 6 caracteres siguen pudiendo entrar.
+	w := userDo(r, http.MethodPost, "/auth/login", `{"email":"a@b.com","password":"abcdef"}`)
+	assert.Equal(t, http.StatusOK, w.Code)
 }
 
 func TestUserHandler_Login_BadCredentialsReturns401(t *testing.T) {
-	svc := &fakes.SvcUser{}
-	svc.LoginFn = func(_ context.Context, _ models.LoginRequest) (*models.User, error) {
+	auth := &fakes.SvcAuth{LoginFn: func(context.Context, models.LoginRequest, string) (*models.LoginResponse, error) {
 		return nil, services.ErrInvalidCredentials
-	}
-	h := handlers.NewUserHandler(svc, testJWTSecret)
-	r := gin.New()
+	}}
+	r, h := newAuthRouter(auth, &fakes.SvcUser{})
 	r.POST("/auth/login", h.Login)
-
-	w := userDo(r, http.MethodPost, "/auth/login",
-		`{"email":"a@b.com","password":"abcdef"}`)
-
+	w := userDo(r, http.MethodPost, "/auth/login", `{"email":"a@b.com","password":"abcdef"}`)
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
 }
 
-func TestUserHandler_Login_HappyPathReturns200WithTokens(t *testing.T) {
-	svc := &fakes.SvcUser{}
-	svc.LoginFn = func(_ context.Context, _ models.LoginRequest) (*models.User, error) {
-		return &models.User{ID: 7, Username: "juan", Email: "a@b.com"}, nil
-	}
-	h := handlers.NewUserHandler(svc, testJWTSecret)
-	r := gin.New()
+func TestUserHandler_Login_ThrottledReturns429(t *testing.T) {
+	auth := &fakes.SvcAuth{LoginFn: func(context.Context, models.LoginRequest, string) (*models.LoginResponse, error) {
+		return nil, services.ErrTooManyAttempts
+	}}
+	r, h := newAuthRouter(auth, &fakes.SvcUser{})
 	r.POST("/auth/login", h.Login)
-
-	w := userDo(r, http.MethodPost, "/auth/login",
-		`{"email":"a@b.com","password":"abcdef"}`)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	var body struct {
-		Token        string `json:"token"`
-		RefreshToken string `json:"refresh_token"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	assert.NotEmpty(t, body.Token)
-	assert.NotEmpty(t, body.RefreshToken)
+	w := userDo(r, http.MethodPost, "/auth/login", `{"email":"a@b.com","password":"abcdef"}`)
+	assert.Equal(t, http.StatusTooManyRequests, w.Code)
+	assert.NotEmpty(t, w.Header().Get("Retry-After"))
 }
 
-// --- Refresh --------------------------------------------------------------
+// --- Refresh / logout -----------------------------------------------------
 
-func TestUserHandler_Refresh_InvalidJSONReturns400(t *testing.T) {
-	h := handlers.NewUserHandler(&fakes.SvcUser{}, testJWTSecret)
-	r := gin.New()
+func TestUserHandler_Refresh_MissingTokenReturns400(t *testing.T) {
+	r, h := newAuthRouter(&fakes.SvcAuth{}, &fakes.SvcUser{})
 	r.POST("/auth/refresh", h.Refresh)
+	assert.Equal(t, http.StatusBadRequest, userDo(r, http.MethodPost, "/auth/refresh", `{}`).Code)
+}
 
-	w := userDo(r, http.MethodPost, "/auth/refresh", `not-json`)
+func TestUserHandler_Refresh_InvalidReturns401(t *testing.T) {
+	auth := &fakes.SvcAuth{RefreshFn: func(context.Context, string) (*models.TokenPair, error) {
+		return nil, services.ErrInvalidRefresh
+	}}
+	r, h := newAuthRouter(auth, &fakes.SvcUser{})
+	r.POST("/auth/refresh", h.Refresh)
+	w := userDo(r, http.MethodPost, "/auth/refresh", `{"refresh_token":"x"}`)
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
+}
 
+func TestUserHandler_Refresh_OKReturnsPair(t *testing.T) {
+	auth := &fakes.SvcAuth{RefreshFn: func(_ context.Context, raw string) (*models.TokenPair, error) {
+		assert.Equal(t, "old", raw)
+		return &models.TokenPair{Token: "n", RefreshToken: "nr"}, nil
+	}}
+	r, h := newAuthRouter(auth, &fakes.SvcUser{})
+	r.POST("/auth/refresh", h.Refresh)
+	w := userDo(r, http.MethodPost, "/auth/refresh", `{"refresh_token":"old"}`)
+	assert.Equal(t, http.StatusOK, w.Code)
+	var body models.TokenPair
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.Equal(t, "nr", body.RefreshToken)
+}
+
+func TestUserHandler_Logout_Returns204(t *testing.T) {
+	called := ""
+	auth := &fakes.SvcAuth{LogoutFn: func(_ context.Context, raw string) error { called = raw; return nil }}
+	r, h := newAuthRouter(auth, &fakes.SvcUser{})
+	r.POST("/auth/logout", h.Logout)
+	w := userDo(r, http.MethodPost, "/auth/logout", `{"refresh_token":"tok"}`)
+	assert.Equal(t, http.StatusNoContent, w.Code)
+	assert.Equal(t, "tok", called)
+}
+
+func TestUserHandler_LogoutAll_RequiresUser(t *testing.T) {
+	r, h := newAuthRouter(&fakes.SvcAuth{}, &fakes.SvcUser{})
+	r.POST("/auth/logout-all", h.LogoutAll)
+	assert.Equal(t, http.StatusUnauthorized, userDo(r, http.MethodPost, "/auth/logout-all", "").Code)
+}
+
+// --- Contrasena / verificacion -------------------------------------------
+
+func TestUserHandler_ForgotPassword_AlwaysNeutral202(t *testing.T) {
+	for _, svcErr := range []error{nil, errors.New("boom")} {
+		auth := &fakes.SvcAuth{ForgotFn: func(context.Context, string) error { return svcErr }}
+		r, h := newAuthRouter(auth, &fakes.SvcUser{})
+		r.POST("/auth/forgot-password", h.ForgotPassword)
+		w := userDo(r, http.MethodPost, "/auth/forgot-password", `{"email":"x@y.com"}`)
+		assert.Equal(t, http.StatusAccepted, w.Code)
+		assert.Contains(t, w.Body.String(), "Si existe una cuenta")
+	}
+}
+
+func TestUserHandler_ResetPassword_ShortPasswordReturns400(t *testing.T) {
+	r, h := newAuthRouter(&fakes.SvcAuth{}, &fakes.SvcUser{})
+	r.POST("/auth/reset-password", h.ResetPassword)
+	w := userDo(r, http.MethodPost, "/auth/reset-password", `{"token":"t","new_password":"corta"}`)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
-func TestUserHandler_Refresh_TokenMissingReturns400(t *testing.T) {
-	h := handlers.NewUserHandler(&fakes.SvcUser{}, testJWTSecret)
-	r := gin.New()
-	r.POST("/auth/refresh", h.Refresh)
-
-	w := userDo(r, http.MethodPost, "/auth/refresh", `{}`)
-
+func TestUserHandler_ResetPassword_InvalidTokenReturns400(t *testing.T) {
+	auth := &fakes.SvcAuth{ResetFn: func(context.Context, string, string) error { return services.ErrInvalidUserToken }}
+	r, h := newAuthRouter(auth, &fakes.SvcUser{})
+	r.POST("/auth/reset-password", h.ResetPassword)
+	w := userDo(r, http.MethodPost, "/auth/reset-password", `{"token":"t","new_password":"abcdefghij"}`)
 	assert.Equal(t, http.StatusBadRequest, w.Code)
 }
 
-func TestUserHandler_Refresh_MalformedTokenReturns401(t *testing.T) {
-	h := handlers.NewUserHandler(&fakes.SvcUser{}, testJWTSecret)
-	r := gin.New()
-	r.POST("/auth/refresh", h.Refresh)
-
-	w := userDo(r, http.MethodPost, "/auth/refresh",
-		`{"refresh_token":"not.a.jwt"}`)
-
-	assert.Equal(t, http.StatusUnauthorized, w.Code)
-	env := decodeEnvelope(t, w.Body.Bytes())
-	assert.Contains(t, env.Error, "refresh token invalido")
+func TestUserHandler_VerifyEmail_OK(t *testing.T) {
+	auth := &fakes.SvcAuth{VerifyFn: func(context.Context, string) error { return nil }}
+	r, h := newAuthRouter(auth, &fakes.SvcUser{})
+	r.POST("/auth/verify-email", h.VerifyEmail)
+	assert.Equal(t, http.StatusNoContent, userDo(r, http.MethodPost, "/auth/verify-email", `{"token":"t"}`).Code)
 }
 
-func TestUserHandler_Refresh_AccessTokenRejectedAs401(t *testing.T) {
-	tok := signTestToken(t, testJWTSecret, "ana@example.com", time.Now().Add(time.Hour), "")
+func TestUserHandler_ChangePassword_RequiresUserAndMinLength(t *testing.T) {
+	r, h := newAuthRouter(&fakes.SvcAuth{}, &fakes.SvcUser{})
+	r.POST("/me/password", h.ChangePassword)
+	assert.Equal(t, http.StatusUnauthorized,
+		userDo(r, http.MethodPost, "/me/password", `{"current_password":"a","new_password":"abcdefghij"}`).Code)
 
-	h := handlers.NewUserHandler(&fakes.SvcUser{}, testJWTSecret)
-	r := gin.New()
-	r.POST("/auth/refresh", h.Refresh)
-
-	w := userDo(r, http.MethodPost, "/auth/refresh",
-		`{"refresh_token":"`+tok+`"}`)
-
-	assert.Equal(t, http.StatusUnauthorized, w.Code)
-}
-
-func TestUserHandler_Refresh_DifferentSecretReturns401(t *testing.T) {
-	tok := signTestToken(t, "OTHER-SECRET-DIFFERENT-32-CHARS-XYZ",
-		"ana@example.com", time.Now().Add(time.Hour), "refresh")
-
-	h := handlers.NewUserHandler(&fakes.SvcUser{}, testJWTSecret)
-	r := gin.New()
-	r.POST("/auth/refresh", h.Refresh)
-
-	w := userDo(r, http.MethodPost, "/auth/refresh",
-		`{"refresh_token":"`+tok+`"}`)
-
-	assert.Equal(t, http.StatusUnauthorized, w.Code)
-}
-
-func TestUserHandler_Refresh_ValidRefreshTokenReturns200(t *testing.T) {
-	tok := signTestToken(t, testJWTSecret, "ana@example.com", time.Now().Add(time.Hour), "refresh")
-	svc := &fakes.SvcUser{}
-	svc.GetByEmailFn = func(_ context.Context, email string) (*models.User, error) {
-		assert.Equal(t, "ana@example.com", email)
-		return &models.User{ID: 7, Username: "ana", Email: email}, nil
-	}
-
-	h := handlers.NewUserHandler(svc, testJWTSecret)
-	r := gin.New()
-	r.POST("/auth/refresh", h.Refresh)
-
-	w := userDo(r, http.MethodPost, "/auth/refresh",
-		`{"refresh_token":"`+tok+`"}`)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	var body struct {
-		Token        string `json:"token"`
-		RefreshToken string `json:"refresh_token"`
-	}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-
-	assert.NotEmpty(t, body.Token, "se emite nuevo access token")
-	assert.NotEmpty(t, body.RefreshToken, "se emite nuevo refresh token")
-	assert.NotEqual(t, tok, body.RefreshToken, "refresh token es rotatorio")
-	claims, err := token.ParseToken(testJWTSecret, body.Token)
-	require.NoError(t, err)
-	assert.Equal(t, "ana@example.com", claims[token.ClaimEmail])
-	assert.NotContains(t, claims, "user_id")
+	r2 := gin.New()
+	r2.POST("/me/password", func(c *gin.Context) { c.Set("user_id", int64(3)) }, h.ChangePassword)
+	assert.Equal(t, http.StatusBadRequest,
+		userDo(r2, http.MethodPost, "/me/password", `{"current_password":"a","new_password":"corta"}`).Code)
 }
 
 // --- GetProfile -----------------------------------------------------------
 
-func TestUserHandler_GetProfile_InvalidIDReturns400(t *testing.T) {
-	h := handlers.NewUserHandler(&fakes.SvcUser{}, testJWTSecret)
+func profileRouter(h *handlers.UserHandler, uid int64) *gin.Engine {
 	r := gin.New()
-	r.GET("/users/:id", h.GetProfile)
-
-	w := userDo(r, http.MethodGet, "/users/abc", "")
-
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	env := decodeEnvelope(t, w.Body.Bytes())
-	assert.Contains(t, env.Error, "Invalid user ID")
+	r.GET("/users/:id", func(c *gin.Context) {
+		if uid > 0 {
+			c.Set("user_id", uid)
+		}
+	}, h.GetProfile)
+	return r
 }
 
-func TestUserHandler_GetProfile_HappyPathReturns200(t *testing.T) {
+func TestUserHandler_GetProfile_InvalidIDReturns400(t *testing.T) {
+	h := handlers.NewUserHandler(&fakes.SvcUser{}, &fakes.SvcAuth{})
+	w := userDo(profileRouter(h, 1), http.MethodGet, "/users/abc", "")
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+}
+
+func TestUserHandler_GetProfile_RequiresSession(t *testing.T) {
+	h := handlers.NewUserHandler(&fakes.SvcUser{}, &fakes.SvcAuth{})
+	w := userDo(profileRouter(h, 0), http.MethodGet, "/users/7", "")
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
+}
+
+func TestUserHandler_GetProfile_OtherUsersAre404SoIdsCannotBeEnumerated(t *testing.T) {
 	svc := &fakes.SvcUser{}
 	svc.GetByIDFn = func(_ context.Context, id int64) (*models.User, error) {
-		return &models.User{ID: id, Username: "x", Email: "privado@example.com"}, nil
+		t.Fatal("no debe consultar a otro usuario")
+		return nil, nil
 	}
-	h := handlers.NewUserHandler(svc, testJWTSecret)
-	r := gin.New()
-	r.GET("/users/:id", h.GetProfile)
+	h := handlers.NewUserHandler(svc, &fakes.SvcAuth{})
+	w := userDo(profileRouter(h, 3), http.MethodGet, "/users/7", "")
+	assert.Equal(t, http.StatusNotFound, w.Code)
+}
 
-	w := userDo(r, http.MethodGet, "/users/7", "")
-
+func TestUserHandler_GetProfile_SelfReturnsMinimalData(t *testing.T) {
+	svc := &fakes.SvcUser{}
+	svc.GetByIDFn = func(_ context.Context, id int64) (*models.User, error) {
+		return &models.User{ID: id, Code: "uuid-interno", Username: "x", Email: "privado@example.com"}, nil
+	}
+	h := handlers.NewUserHandler(svc, &fakes.SvcAuth{})
+	w := userDo(profileRouter(h, 7), http.MethodGet, "/users/7", "")
 	assert.Equal(t, http.StatusOK, w.Code)
-	assert.NotContains(t, w.Body.String(), "privado@example.com",
-		"el perfil publico no debe exponer el email")
+	assert.NotContains(t, w.Body.String(), "privado@example.com")
+	assert.NotContains(t, w.Body.String(), "uuid-interno")
+	assert.NotContains(t, w.Body.String(), "updated_at")
 }
 
 // --- helpers --------------------------------------------------------------

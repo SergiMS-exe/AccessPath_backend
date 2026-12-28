@@ -2,10 +2,11 @@ package services
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
+	"crypto/rand"
 	"errors"
+	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"accesspath/internal/models"
 	"accesspath/internal/repositories"
@@ -24,7 +25,21 @@ var (
 	ErrUsernameAlreadyUsed = errors.New("username already registered")
 )
 
-const maxPasswordBytes = 72
+const (
+	maxPasswordBytes = 72
+	// MinPasswordLength es el minimo para altas y cambios (no afecta al login).
+	MinPasswordLength = 10
+)
+
+// dummyHash es un hash bcrypt valido de una cadena aleatoria. Se compara en
+// el login cuando el email no existe para igualar el tiempo de respuesta.
+var dummyHash = func() []byte {
+	h, err := bcrypt.GenerateFromPassword([]byte("accesspath-dummy-password"), bcrypt.DefaultCost)
+	if err != nil {
+		panic(err)
+	}
+	return h
+}()
 
 // UserService expone el caso de uso de usuarios (registro, login, get).
 // La implementacion concreta (pgUserService) es privada.
@@ -33,6 +48,14 @@ type UserService interface {
 	GetByEmail(ctx context.Context, email string) (*models.User, error)
 	Register(ctx context.Context, req models.CreateUserRequest) (*models.User, error)
 	Login(ctx context.Context, req models.LoginRequest) (*models.User, error)
+	// CreateAccount crea la cuenta sin revelar si el email existia: devuelve
+	// created=false (y consume el mismo tiempo de bcrypt) si ya estaba.
+	CreateAccount(ctx context.Context, req models.SignupRequest) (user *models.User, created bool, err error)
+	// ChangePassword valida la actual y fija la nueva.
+	ChangePassword(ctx context.Context, userID int64, current, next string) error
+	// SetPassword fija una contrasena nueva sin pedir la actual (recuperacion).
+	SetPassword(ctx context.Context, userID int64, next string) error
+	MarkEmailVerified(ctx context.Context, userID int64) error
 }
 
 type pgUserService struct {
@@ -77,9 +100,8 @@ func (s *pgUserService) Register(ctx context.Context, req models.CreateUserReque
 	if req.Email == "" {
 		return nil, apperr.BadRequest("users.register", "users.invalid_email", "email invalido")
 	}
-	if len([]byte(req.Password)) > maxPasswordBytes {
-		return nil, apperr.BadRequest("users.register", "users.password_too_long",
-			"la contrasena no puede superar 72 caracteres")
+	if err := validateNewPassword("users.register", req.Password); err != nil {
+		return nil, err
 	}
 
 	existing, err := s.repo.FindByEmail(ctx, req.Email)
@@ -90,10 +112,10 @@ func (s *pgUserService) Register(ctx context.Context, req models.CreateUserReque
 		return nil, err
 	}
 
-	// Si el cliente no manda username, generamos uno a partir del email:
-	// "juan" para juan@example.com, "juan.7f3c" si ya existe colision.
+	// Si el cliente no manda username, asignamos un alias aleatorio neutro
+	// (nunca derivado del email).
 	if req.Username == "" {
-		req.Username = GenerateUsernameFromEmail(req.Email)
+		req.Username = GenerateAlias()
 	}
 
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
@@ -127,6 +149,8 @@ func (s *pgUserService) Login(ctx context.Context, req models.LoginRequest) (*mo
 	user, err := s.repo.FindByEmail(ctx, normalizeEmail(req.Email))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
+			// Mismo coste que un login real para no revelar si el email existe.
+			_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(req.Password))
 			return nil, ErrInvalidCredentials
 		}
 		return nil, err
@@ -139,34 +163,109 @@ func (s *pgUserService) Login(ctx context.Context, req models.LoginRequest) (*mo
 	return &user.User, nil
 }
 
-// GenerateUsernameFromEmail toma la parte local del email (antes del @), la
-// sanea (solo [a-z0-9._-], en minusculas) y le pega un fingerprint corto
-// derivado del hash del email completo. Se le añade tambien un sufijo si la
-// combinacion ya existe en BD para mantenerlo unico. Exportada para tests
-// dedicados en tests/internal/services/.
-func GenerateUsernameFromEmail(email string) string {
-	local := strings.ToLower(strings.SplitN(email, "@", 2)[0])
-	var b strings.Builder
-	for _, r := range local {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-			b.WriteRune(r)
-		default:
-			b.WriteRune('.')
-		}
+// GenerateAlias devuelve un alias aleatorio neutro del estilo "usuario-k7m2q9",
+// sin relacion con el email. Exportada para tests.
+func GenerateAlias() string {
+	const alphabet = "abcdefghjkmnpqrstuvwxyz23456789"
+	b := make([]byte, 6)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
 	}
-	base := strings.Trim(b.String(), ".")
-	if base == "" {
-		base = "user"
+	for i := range b {
+		b[i] = alphabet[int(b[i])%len(alphabet)]
 	}
-	return base + "." + ShortEmailFingerprint(email)
+	return "usuario-" + string(b)
 }
 
-// ShortEmailFingerprint devuelve 4 chars hex del hash del email. Suficiente
-// para que dos emails distintos generen usernames distintos sin colisionar
-// en BD (que ademas tiene UNIQUE en email y en username). Exportada por la
-// misma razon que GenerateUsernameFromEmail.
-func ShortEmailFingerprint(email string) string {
-	sum := sha256.Sum256([]byte(strings.ToLower(email)))
-	return hex.EncodeToString(sum[:])[:4]
+func validateNewPassword(op, pw string) error {
+	if utf8.RuneCountInString(pw) < MinPasswordLength {
+		return apperr.BadRequest(op, "users.password_too_short",
+			fmt.Sprintf("la contraseña debe tener al menos %d caracteres", MinPasswordLength))
+	}
+	if len([]byte(pw)) > maxPasswordBytes {
+		return apperr.BadRequest(op, "users.password_too_long",
+			"la contraseña no puede superar 72 bytes")
+	}
+	return nil
+}
+
+func (s *pgUserService) CreateAccount(ctx context.Context, req models.SignupRequest) (*models.User, bool, error) {
+	email := normalizeEmail(req.Email)
+	if email == "" {
+		return nil, false, apperr.BadRequest("users.signup", "users.invalid_email", "email inválido")
+	}
+	if !req.AgeConfirmed || !req.AcceptTerms {
+		return nil, false, apperr.BadRequest("users.signup", "users.consent_required",
+			"Debes confirmar que tienes 14 años o más y aceptar los términos y la política de privacidad.")
+	}
+	if err := validateNewPassword("users.signup", req.Password); err != nil {
+		return nil, false, err
+	}
+	// El hash se calcula siempre: mismo coste exista o no el email.
+	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, false, err
+	}
+	if _, err := s.repo.FindByEmail(ctx, email); err == nil {
+		return nil, false, nil
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, err
+	}
+	username := strings.TrimSpace(req.Username)
+	for attempt := 0; attempt < 4; attempt++ {
+		name := username
+		if name == "" {
+			name = GenerateAlias()
+		}
+		user, err := s.repo.Create(ctx, models.CreateUserRequest{Username: name, Email: email, Password: req.Password}, string(hash))
+		if err == nil {
+			if cerr := s.repo.RecordSignupConsent(ctx, user.ID, strings.TrimSpace(req.TermsVersion)); cerr != nil {
+				return nil, false, cerr
+			}
+			return user, true, nil
+		}
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			if strings.Contains(pgErr.ConstraintName, "username") && username == "" {
+				continue
+			}
+			// Carrera: el email se registro entre medias.
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	return nil, false, ErrUsernameAlreadyUsed
+}
+
+func (s *pgUserService) ChangePassword(ctx context.Context, userID int64, current, next string) error {
+	if err := validateNewPassword("users.change_password", next); err != nil {
+		return err
+	}
+	u, err := s.repo.FindByID(ctx, userID)
+	if err != nil {
+		return err
+	}
+	full, err := s.repo.FindByEmail(ctx, u.Email)
+	if err != nil {
+		return err
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(full.PasswordHash), []byte(current)); err != nil {
+		return ErrInvalidCredentials
+	}
+	return s.SetPassword(ctx, userID, next)
+}
+
+func (s *pgUserService) SetPassword(ctx context.Context, userID int64, next string) error {
+	if err := validateNewPassword("users.set_password", next); err != nil {
+		return err
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(next), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	return s.repo.UpdatePasswordHash(ctx, userID, string(hash))
+}
+
+func (s *pgUserService) MarkEmailVerified(ctx context.Context, userID int64) error {
+	return s.repo.MarkEmailVerified(ctx, userID)
 }

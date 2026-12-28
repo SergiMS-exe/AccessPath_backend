@@ -36,4 +36,7 @@ type ProfileRequest struct {
 	// No usamos binding:"required" porque en Go un bool false es el zero value
 	// y el error de binding resultante no explica que falta el consentimiento.
 	Consent bool `json:"consent"`
+	// ConsentVersion es la version del texto informativo que vio la persona
+	// (opcional para compatibilidad con apps antiguas).
+	ConsentVersion string `json:"consent_version" binding:"max=40"`
 }
