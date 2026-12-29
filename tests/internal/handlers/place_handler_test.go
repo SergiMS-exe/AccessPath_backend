@@ -81,7 +81,7 @@ func TestPlaceHandler_GetAll_PassesThroughFilters(t *testing.T) {
 	svc := &fakes.SvcPlace{}
 	svc.GetAllFn = func(_ context.Context, f models.PlaceFilters) (*models.PlaceListResult, error) {
 		return &models.PlaceListResult{
-			Places: []models.Place{{ID: 1, Name: "x"}},
+			Places: []models.PlaceMapItem{{Place: models.Place{ID: 1, Name: "x"}, Dimensions: []models.DimensionScore{}}},
 			Total:  1, Limit: f.Limit, Offset: f.Offset,
 		}, nil
 	}
@@ -91,7 +91,7 @@ func TestPlaceHandler_GetAll_PassesThroughFilters(t *testing.T) {
 	w := do(r, http.MethodGet, "/places?limit=10&offset=5", "")
 
 	assert.Equal(t, http.StatusOK, w.Code)
-	assert.JSONEq(t, `{"data":{"places":[{"id":1,"code":"","name":"x","latitude":0,"longitude":0,"source":"","category":"","published":false,"moderation_status":"","created_by":0,"created_at":"0001-01-01T00:00:00Z","updated_at":"0001-01-01T00:00:00Z"}],"total":1,"limit":10,"offset":5}}`, w.Body.String())
+	assert.JSONEq(t, `{"data":{"places":[{"id":1,"code":"","name":"x","latitude":0,"longitude":0,"source":"","category":"","published":false,"moderation_status":"","created_by":0,"created_at":"0001-01-01T00:00:00Z","updated_at":"0001-01-01T00:00:00Z","dimensions":[],"overall_state":""}],"total":1,"limit":10,"offset":5}}`, w.Body.String())
 }
 
 func TestPlaceHandler_GetAll_InvalidLimitFallsBackToDefault(t *testing.T) {
@@ -694,7 +694,7 @@ func TestPlaceHandler_GetAll_ParsesCriteriaFilters(t *testing.T) {
 	svc := &fakes.SvcPlace{}
 	svc.GetAllFn = func(_ context.Context, f models.PlaceFilters) (*models.PlaceListResult, error) {
 		got = f
-		return &models.PlaceListResult{Places: []models.Place{}, Limit: f.Limit, Offset: f.Offset}, nil
+		return &models.PlaceListResult{Places: []models.PlaceMapItem{}, Limit: f.Limit, Offset: f.Offset}, nil
 	}
 	h := handlers.NewPlaceHandler(svc)
 	r := newPlaceRouter(http.MethodGet, "/places", false, h.GetAll)

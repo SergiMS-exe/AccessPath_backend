@@ -182,9 +182,9 @@ func TestCollectionHandler_GetPlaces_InvalidIDReturns400(t *testing.T) {
 
 func TestCollectionHandler_GetPlaces_HappyPathReturns200(t *testing.T) {
 	svc := &fakes.SvcCollection{}
-	svc.GetPlacesFn = func(_ context.Context, _, userID int64) ([]models.Place, error) {
+	svc.GetPlacesFn = func(_ context.Context, _, userID int64) ([]models.PlaceMapItem, error) {
 		assert.Equal(t, int64(42), userID)
-		return []models.Place{}, nil
+		return []models.PlaceMapItem{}, nil
 	}
 	h := handlers.NewCollectionHandler(svc)
 	r := colRouter(http.MethodGet, "/collections/:id/places", true, h.GetPlaces)

@@ -37,7 +37,7 @@ func BuildHandlers(db *pgxpool.Pool, minioClient *minio.Client, cfg *config.Conf
 	contribSvc := services.NewContributionService(db, repos.Contribution, repos.Submission, repos.Catalog, repos.Place, accSvc)
 	questionSvc := services.NewQuestionService(cfg.Accessibility, repos.Catalog, repos.Place, repos.Contribution, repos.Profile, accSvc)
 	profileSvc := services.NewProfileService(db, repos.Profile)
-	collectionSvc := services.NewCollectionService(repos.Collection)
+	collectionSvc := services.NewCollectionService(repos.Collection, repos.Place, accSvc)
 	savedPlaceSvc := services.NewSavedPlaceService(repos.SavedPlace, repos.Place, accSvc)
 	fitSvc := services.NewFitService(accSvc, cfg.Accessibility, cfg.Needs, repos.Catalog, repos.Place, repos.Profile, repos.Fit)
 	userSvc := services.NewUserService(repos.User)

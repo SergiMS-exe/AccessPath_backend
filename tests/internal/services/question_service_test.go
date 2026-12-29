@@ -317,3 +317,123 @@ func TestQuestionService_Next_ElevatorDependsOnExistsNotColor(t *testing.T) {
 }
 
 func ptrInt64(v int64) *int64 { return &v }
+
+func questionCfg(confirmedMin int, topK int) *config.AccessibilityThresholds {
+	cfg := defaultThresholds()
+	cfg.ConfirmedMinDefined = confirmedMin
+	cfg.Selection.TopK = topK
+	return cfg
+}
+
+func TestQuestionService_Next_FirstThreeAreDecisiveInEmptyPlace(t *testing.T) {
+	const (
+		blockA, blockB, blockC = int64(101), int64(102), int64(103)
+		otherA, otherB         = int64(201), int64(202)
+	)
+	crit := func(id int64, key string, blocking bool, order int) models.CriterionDetail {
+		return models.CriterionDetail{
+			Criterion: models.Criterion{
+				ID: id, DimensionID: 1, Key: key, Prompt: key, Weight: 1,
+				IsBlocking: blocking, SortOrder: order, Active: true,
+			},
+			Options: []models.AnswerOption{{ID: id * 10, CriterionID: id, Label: "Sí"}},
+		}
+	}
+	catalog := &fakes.RepoCatalog{}
+	catalog.GetCatalogFn = func(_ context.Context) ([]models.DimensionDetail, error) {
+		return []models.DimensionDetail{{
+			Dimension: models.Dimension{ID: 1, Key: "acceso", Name: "Acceso"},
+			Criteria: []models.CriterionDetail{
+				crit(otherA, "otro.a", false, 1),
+				crit(blockA, "block.a", true, 2),
+				crit(otherB, "otro.b", false, 3),
+				crit(blockB, "block.b", true, 4),
+				crit(blockC, "block.c", true, 5),
+			},
+		}}, nil
+	}
+	place := &fakes.RepoPlace{}
+	place.GetAccessibilityRowsFn = func(_ context.Context, _ int64) ([]models.CriterionAggRow, error) {
+		return nil, nil
+	}
+	answered := []models.AnsweredContribution{}
+	contrib := &fakes.RepoContribution{}
+	contrib.AnsweredByPlaceFn = func(_ context.Context, _, _ int64) ([]models.AnsweredContribution, error) {
+		return answered, nil
+	}
+	profile := &fakes.RepoProfile{}
+	profile.GetNeedsFn = func(_ context.Context, _ int64) ([]string, error) { return nil, nil }
+	svc := newQuestionSvc(questionCfg(2, 3), catalog, place, contrib, profile,
+		services.NewAccessibilityService(defaultThresholds()))
+
+	want := []string{"block.a", "block.b", "block.c"}
+	for i, key := range want {
+		got, err := svc.Next(context.Background(), 1, 1)
+		require.NoError(t, err)
+		require.NotNil(t, got.Criterion, "pregunta %d", i+1)
+		assert.Equal(t, key, got.Criterion.Key)
+		answered = append(answered, models.AnsweredContribution{CriterionID: got.Criterion.ID})
+	}
+}
+
+func TestQuestionService_Next_ConfirmedDecisiveAreNotForced(t *testing.T) {
+	const (
+		confirmed, conflict, other = int64(101), int64(102), int64(201)
+	)
+	makeCat := func() *fakes.RepoCatalog {
+		cat := &fakes.RepoCatalog{}
+		cat.GetCatalogFn = func(_ context.Context) ([]models.DimensionDetail, error) {
+			return []models.DimensionDetail{{
+				Dimension: models.Dimension{ID: 1, Key: "acceso", Name: "Acceso"},
+				Criteria: []models.CriterionDetail{
+					{Criterion: models.Criterion{ID: confirmed, DimensionID: 1, Key: "conf", Weight: 1, IsBlocking: true, IsStarter: true},
+						Options: []models.AnswerOption{{ID: 1, CriterionID: confirmed}}},
+					{Criterion: models.Criterion{ID: conflict, DimensionID: 1, Key: "conflicto", Weight: 1, IsBlocking: true},
+						Options: []models.AnswerOption{{ID: 2, CriterionID: conflict}}},
+					{Criterion: models.Criterion{ID: other, DimensionID: 1, Key: "otro", Weight: 1},
+						Options: []models.AnswerOption{{ID: 3, CriterionID: other}}},
+				},
+			}}, nil
+		}
+		return cat
+	}
+	contrib := &fakes.RepoContribution{}
+	contrib.AnsweredByPlaceFn = func(_ context.Context, _, _ int64) ([]models.AnsweredContribution, error) {
+		return []models.AnsweredContribution{{CriterionID: confirmed}}, nil
+	}
+	profile := &fakes.RepoProfile{}
+	profile.GetNeedsFn = func(_ context.Context, _ int64) ([]string, error) { return nil, nil }
+
+	t.Run("todas las imprescindibles confirmadas: elige por score", func(t *testing.T) {
+		place := &fakes.RepoPlace{}
+		place.GetAccessibilityRowsFn = func(_ context.Context, _ int64) ([]models.CriterionAggRow, error) {
+			return []models.CriterionAggRow{
+				{CriterionID: confirmed, NFavorable: 3, NYes: 3},
+				{CriterionID: conflict, NFavorable: 2, NDesfavorable: 2, NYes: 2, NNo: 2},
+			}, nil
+		}
+		svc := newQuestionSvc(questionCfg(2, 1), makeCat(), place, contrib, profile,
+			services.NewAccessibilityService(defaultThresholds()))
+		// El conflicto sigue pendiente, asi que se fuerza el conflicto.
+		got, err := svc.Next(context.Background(), 1, 1)
+		require.NoError(t, err)
+		require.NotNil(t, got.Criterion)
+		assert.Equal(t, "conflicto", got.Criterion.Key)
+	})
+
+	t.Run("imprescindibles confirmadas sin conflicto: no se fuerzan", func(t *testing.T) {
+		place := &fakes.RepoPlace{}
+		place.GetAccessibilityRowsFn = func(_ context.Context, _ int64) ([]models.CriterionAggRow, error) {
+			return []models.CriterionAggRow{
+				{CriterionID: confirmed, NFavorable: 3, NYes: 3},
+				{CriterionID: conflict, NFavorable: 3, NYes: 3},
+			}, nil
+		}
+		svc := newQuestionSvc(questionCfg(2, 1), makeCat(), place, contrib, profile,
+			services.NewAccessibilityService(defaultThresholds()))
+		got, err := svc.Next(context.Background(), 1, 1)
+		require.NoError(t, err)
+		require.NotNil(t, got.Criterion)
+		assert.Equal(t, "otro", got.Criterion.Key)
+	})
+}

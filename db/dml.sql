@@ -403,3 +403,103 @@ UPDATE answer_option o
   FROM criterion c
  WHERE c.id = o.criterion_id
    AND o.outcome IS DISTINCT FROM accesspath.option_outcome(c.key, o.exists_value, o.quality_value, o.is_unsure);
+-- Anadir al FINAL de db/dml.sql. Idempotente: solo escribe lo que cambia.
+
+-- Textos cortos de cada criterio
+UPDATE criterion c
+   SET short_label = v.short_label
+  FROM (VALUES
+    ('acceso.entrada', 'Entrada'),
+    ('acceso.puerta', 'Puerta'),
+    ('acceso.aparcamiento', 'Aparcamiento'),
+    ('aseos.existe', 'Aseo adaptado'),
+    ('aseos.disponible', 'Estado del aseo'),
+    ('aseos.espacio_giro', 'Giro con silla'),
+    ('aseos.barras', 'Barras de apoyo'),
+    ('sensorial_env.ruido', 'Ruido'),
+    ('sensorial_env.luz', 'Luz'),
+    ('sensorial_env.espacio_tranquilo', 'Espacio tranquilo'),
+    ('sensorial_env.aglomeracion', 'Gente'),
+    ('personal.ayuda', 'Ayuda'),
+    ('personal.formado', 'Formación'),
+    ('ceguera.perro_guia', 'Perro guía'),
+    ('ceguera.pavimento_tactil', 'Pavimento táctil'),
+    ('auditiva.bucle', 'Bucle magnético'),
+    ('auditiva.avisos_visuales', 'Avisos visuales'),
+    ('movilidad_interior.circulacion', 'Paso con silla'),
+    ('movilidad_interior.desnivel', 'Desniveles'),
+    ('movilidad_interior.ascensor', 'Ascensor')
+) AS v(key, short_label)
+ WHERE c.key = v.key
+   AND c.short_label IS DISTINCT FROM v.short_label;
+
+-- Textos cortos de cada respuesta
+UPDATE answer_option o
+   SET short_label = v.short_label
+  FROM (VALUES
+    ('acceso.entrada', 'Entra sin escalón', 'Sin escalón'),
+    ('acceso.entrada', 'Hay rampa y es cómoda', 'Rampa cómoda'),
+    ('acceso.entrada', 'Hay rampa pero es difícil', 'Rampa difícil'),
+    ('acceso.entrada', 'Tiene un escalón', 'Tiene un escalón'),
+    ('acceso.puerta', 'Pasa una silla con holgura', 'Pasa con holgura'),
+    ('acceso.puerta', 'Pasa justa', 'Pasa justa'),
+    ('acceso.puerta', 'No pasa una silla', 'No pasa'),
+    ('acceso.aparcamiento', 'Sí, reservado y cerca', 'Reservado y cerca'),
+    ('acceso.aparcamiento', 'No hay', 'No hay'),
+    ('aseos.existe', 'Sí, hay aseo adaptado', 'Hay'),
+    ('aseos.existe', 'No hay', 'No hay'),
+    ('aseos.disponible', 'Sí, disponible y usable', 'Se puede usar'),
+    ('aseos.disponible', 'No, cerrado o usado de almacén', 'No se puede usar'),
+    ('aseos.espacio_giro', 'Cabe girar con holgura', 'Con holgura'),
+    ('aseos.espacio_giro', 'Justo', 'Justo'),
+    ('aseos.espacio_giro', 'No cabe el giro', 'No cabe'),
+    ('aseos.barras', 'Sí, tiene barras de apoyo', 'Tiene'),
+    ('aseos.barras', 'No tiene', 'No tiene'),
+    ('sensorial_env.ruido', 'Tranquilo', 'Tranquilo'),
+    ('sensorial_env.ruido', 'Aceptable', 'Aceptable'),
+    ('sensorial_env.ruido', 'Muy ruidoso', 'Muy ruidoso'),
+    ('sensorial_env.luz', 'Luz natural o cálida', 'Natural o cálida'),
+    ('sensorial_env.luz', 'Fluorescente intensa', 'Fluorescente'),
+    ('sensorial_env.luz', 'Parpadeante o deslumbrante', 'Deslumbra'),
+    ('sensorial_env.espacio_tranquilo', 'Sí, hay un rincón tranquilo', 'Hay'),
+    ('sensorial_env.espacio_tranquilo', 'No', 'No hay'),
+    ('sensorial_env.aglomeracion', 'Tranquilo y previsible', 'Poca'),
+    ('sensorial_env.aglomeracion', 'Suele llenarse', 'Suele llenarse'),
+    ('personal.ayuda', 'Sí, el personal ayudó', 'Ayudan'),
+    ('personal.ayuda', 'Ayuda regular', 'Regular'),
+    ('personal.ayuda', 'No ayudó / no supo', 'No ayudan'),
+    ('personal.formado', 'Parecía cómodo con accesibilidad', 'Buena'),
+    ('personal.formado', 'No mucho', 'Poca'),
+    ('ceguera.perro_guia', 'Sí, se permite el perro guía', 'Se permite'),
+    ('ceguera.perro_guia', 'No', 'No se permite'),
+    ('ceguera.pavimento_tactil', 'Sí, hay pavimento táctil', 'Hay'),
+    ('ceguera.pavimento_tactil', 'No', 'No hay'),
+    ('auditiva.bucle', 'Sí, hay bucle magnético señalizado', 'Hay'),
+    ('auditiva.bucle', 'No', 'No hay'),
+    ('auditiva.avisos_visuales', 'Sí, los avisos también son visuales', 'Hay'),
+    ('auditiva.avisos_visuales', 'No, solo por voz', 'Solo por voz'),
+    ('movilidad_interior.circulacion', 'Se circula con holgura', 'Con holgura'),
+    ('movilidad_interior.circulacion', 'Se pasa justo', 'Justo'),
+    ('movilidad_interior.circulacion', 'No se puede circular', 'No se puede'),
+    ('movilidad_interior.desnivel', 'Todo a un mismo nivel', 'No hay'),
+    ('movilidad_interior.desnivel', 'Hay algún desnivel salvable', 'Salvables'),
+    ('movilidad_interior.desnivel', 'Hay escalones que no se pueden salvar', 'Insalvables'),
+    ('movilidad_interior.ascensor', 'Sí, hay ascensor o plataforma y funciona', 'Funciona'),
+    ('movilidad_interior.ascensor', 'Hay pero no siempre funciona', 'No siempre funciona'),
+    ('movilidad_interior.ascensor', 'No hay', 'No hay')
+) AS v(criterion_key, label, short_label), criterion c
+ WHERE c.key = v.criterion_key
+   AND o.criterion_id = c.id
+   AND o.label = v.label
+   AND o.short_label IS DISTINCT FROM v.short_label;
+
+-- Tildes de tres dimensiones (el INSERT inicial no las corrige: ON CONFLICT DO NOTHING)
+UPDATE dimension d
+   SET name = v.name
+  FROM (VALUES
+    ('auditiva',    'Comunicación auditiva'),
+    ('orientacion', 'Orientación y señalización'),
+    ('info_previa', 'Información previa')
+) AS v(key, name)
+ WHERE d.key = v.key
+   AND d.name IS DISTINCT FROM v.name;

@@ -29,6 +29,7 @@ type PlaceRepository interface {
 	GetAccessibilityRows(ctx context.Context, placeID int64) ([]models.CriterionAggRow, error)
 	GetCriterionAggRow(ctx context.Context, placeID, criterionID int64) (*models.CriterionAggRow, error)
 	GetAggRowsByPlaceIDs(ctx context.Context, placeIDs []int64) ([]models.CriterionAggRow, error)
+	GetAnswerCounts(ctx context.Context, placeID int64) ([]models.AnswerCountRow, error)
 }
 
 type pgPlaceRepository struct {
@@ -49,7 +50,7 @@ const placeColumnsP = `p.id, p.code, p.name, p.address, p.latitude, p.longitude,
 // aggSelect es la proyeccion comun del join criterion+dimension+cache a CriterionAggRow.
 const aggSelect = `
 	d.id AS dimension_id, d.key AS dimension_key, d.name AS dimension_name, d.sort_order AS dimension_sort,
-	c.id AS criterion_id, c.key AS criterion_key, c.prompt, c.is_blocking, c.profile_tags, c.sort_order AS criterion_sort`
+	c.id AS criterion_id, c.key AS criterion_key, c.prompt, c.short_label, c.depends_on_criterion_id, c.is_blocking, c.profile_tags, c.sort_order AS criterion_sort`
 
 func (r *pgPlaceRepository) FindAll(ctx context.Context, filters models.PlaceFilters) ([]models.Place, int, error) {
 	if filters.Limit <= 0 {
@@ -426,6 +427,30 @@ func (r *pgPlaceRepository) GetAggRowsByPlaceIDs(ctx context.Context, placeIDs [
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByName[models.CriterionAggRow])
+}
+
+// GetAnswerCounts devuelve las respuestas de un lugar por criterio, de la mas
+// votada a la menos. "No lo se" no cuenta.
+func (r *pgPlaceRepository) GetAnswerCounts(ctx context.Context, placeID int64) ([]models.AnswerCountRow, error) {
+	rows, err := r.db.Query(ctx,
+		`SELECT c.criterion_id,
+		        o.label,
+		        o.short_label,
+		        o.outcome,
+		        COUNT(*)::int     AS n,
+		        MAX(c.updated_at) AS last_at
+		   FROM contribution c
+		   JOIN answer_option o ON o.id = c.answer_option_id
+		  WHERE c.place_id = $1
+		    AND c.deleted_at IS NULL
+		    AND o.outcome <> 'sin_dato'
+		  GROUP BY c.criterion_id, o.id
+		  ORDER BY c.criterion_id, n DESC, last_at DESC, o.sort_order`,
+		placeID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByName[models.AnswerCountRow])
 }
 
 // ActiveCriterionKeys devuelve las claves de los criterios activos (valida los
