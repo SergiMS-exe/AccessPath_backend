@@ -155,10 +155,10 @@ type SearchOptions struct {
 
 // PlaceListResult wraps the paginated list response for GET /places.
 type PlaceListResult struct {
-	Places []Place `json:"places"`
-	Total  int     `json:"total"`
-	Limit  int     `json:"limit"`
-	Offset int     `json:"offset"`
+	Places []PlaceMapItem `json:"places"`
+	Total  int            `json:"total"`
+	Limit  int            `json:"limit"`
+	Offset int            `json:"offset"`
 	// Suggestions solo aparece cuando el filtro activo no devuelve resultados:
 	// alternativas ordenadas de relajacion para que el cliente ofrezca un clic.
 	Suggestions []FilterSuggestion `json:"suggestions,omitempty"`

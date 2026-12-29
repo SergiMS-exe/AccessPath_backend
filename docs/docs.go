@@ -2236,6 +2236,9 @@ const docTemplate = `{
                 "quality_value": {
                     "type": "integer"
                 },
+                "short_label": {
+                    "type": "string"
+                },
                 "sort_order": {
                     "type": "integer"
                 }
@@ -2491,11 +2494,25 @@ const docTemplate = `{
                 "prompt": {
                     "type": "string"
                 },
+                "short_label": {
+                    "type": "string"
+                },
                 "sort_order": {
                     "type": "integer"
                 },
                 "weight": {
                     "type": "integer"
+                }
+            }
+        },
+        "models.CriterionAnswer": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "short_label": {
+                    "type": "string"
                 }
             }
         },
@@ -2541,6 +2558,9 @@ const docTemplate = `{
                 "prompt": {
                     "type": "string"
                 },
+                "short_label": {
+                    "type": "string"
+                },
                 "sort_order": {
                     "type": "integer"
                 },
@@ -2552,6 +2572,9 @@ const docTemplate = `{
         "models.CriterionScore": {
             "type": "object",
             "properties": {
+                "answer": {
+                    "$ref": "#/definitions/models.CriterionAnswer"
+                },
                 "confidence": {
                     "$ref": "#/definitions/models.Confidence"
                 },
@@ -2559,6 +2582,10 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "criterion_id": {
+                    "type": "integer"
+                },
+                "depends_on_criterion_id": {
+                    "description": "DependsOnCriterionID y Answer son campos nuevos y opcionales: los\nclientes antiguos siguen funcionando sin ellos.",
                     "type": "integer"
                 },
                 "is_blocking": {
@@ -2597,6 +2624,9 @@ const docTemplate = `{
                 },
                 "quality_p50": {
                     "type": "number"
+                },
+                "short_label": {
+                    "type": "string"
                 },
                 "state": {
                     "$ref": "#/definitions/models.AccessibilityState"
@@ -2704,6 +2734,9 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "prompt": {
+                    "type": "string"
+                },
+                "short_label": {
                     "type": "string"
                 },
                 "state": {
@@ -3104,7 +3137,7 @@ const docTemplate = `{
                 "places": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/models.Place"
+                        "$ref": "#/definitions/models.PlaceMapItem"
                     }
                 },
                 "suggestions": {

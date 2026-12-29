@@ -53,19 +53,21 @@ func (s *pgAccessibilityService) DeriveCriterion(row models.CriterionAggRow) mod
 	defined := row.NFavorable + row.NParcial + row.NDesfavorable
 
 	cs := models.CriterionScore{
-		CriterionID:   row.CriterionID,
-		Key:           row.CriterionKey,
-		Prompt:        row.Prompt,
-		IsBlocking:    row.IsBlocking,
-		ProfileTags:   row.ProfileTags,
-		NYes:          row.NYes,
-		NNo:           row.NNo,
-		NUnsure:       row.NUnsure,
-		QualityP50:    row.QualityP50,
-		NFavorable:    row.NFavorable,
-		NParcial:      row.NParcial,
-		NDesfavorable: row.NDesfavorable,
-		Confidence:    s.confidence(row, defined),
+		CriterionID:          row.CriterionID,
+		Key:                  row.CriterionKey,
+		Prompt:               row.Prompt,
+		ShortLabel:           row.ShortLabel,
+		DependsOnCriterionID: row.DependsOnCriterionID,
+		IsBlocking:           row.IsBlocking,
+		ProfileTags:          row.ProfileTags,
+		NYes:                 row.NYes,
+		NNo:                  row.NNo,
+		NUnsure:              row.NUnsure,
+		QualityP50:           row.QualityP50,
+		NFavorable:           row.NFavorable,
+		NParcial:             row.NParcial,
+		NDesfavorable:        row.NDesfavorable,
+		Confidence:           s.confidence(row, defined),
 	}
 
 	if defined == 0 || defined < t.ConfidenceMin {

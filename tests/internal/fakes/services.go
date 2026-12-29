@@ -219,7 +219,7 @@ type SvcCollection struct {
 	DeleteFn      func(ctx context.Context, id, userID int64) error
 	AddPlaceFn    func(ctx context.Context, collectionID, placeID, userID int64) error
 	RemovePlaceFn func(ctx context.Context, collectionID, placeID, userID int64) error
-	GetPlacesFn   func(ctx context.Context, collectionID, userID int64) ([]models.Place, error)
+	GetPlacesFn   func(ctx context.Context, collectionID, userID int64) ([]models.PlaceMapItem, error)
 }
 
 func (f *SvcCollection) GetByUser(ctx context.Context, userID int64) ([]models.Collection, error) {
@@ -264,7 +264,7 @@ func (f *SvcCollection) RemovePlace(ctx context.Context, collectionID, placeID, 
 	return errors.New("SvcCollection.RemovePlace not stubbed")
 }
 
-func (f *SvcCollection) GetPlaces(ctx context.Context, collectionID, userID int64) ([]models.Place, error) {
+func (f *SvcCollection) GetPlaces(ctx context.Context, collectionID, userID int64) ([]models.PlaceMapItem, error) {
 	if f.GetPlacesFn != nil {
 		return f.GetPlacesFn(ctx, collectionID, userID)
 	}

@@ -19,6 +19,7 @@ type Criterion struct {
 	DimensionID          int64    `db:"dimension_id" json:"dimension_id"`
 	Key                  string   `db:"key" json:"key"`
 	Prompt               string   `db:"prompt" json:"prompt"`
+	ShortLabel           string   `db:"short_label" json:"short_label"`
 	ProfileTags          []string `db:"profile_tags" json:"profile_tags,omitempty"`
 	Weight               int      `db:"weight" json:"weight"`
 	IsBlocking           bool     `db:"is_blocking" json:"is_blocking"`
@@ -32,6 +33,7 @@ type AnswerOption struct {
 	ID           int64  `db:"id" json:"id"`
 	CriterionID  int64  `db:"criterion_id" json:"criterion_id"`
 	Label        string `db:"label" json:"label"`
+	ShortLabel   string `db:"short_label" json:"short_label"`
 	ExistsValue  *bool  `db:"exists_value" json:"exists_value,omitempty"`
 	QualityValue *int   `db:"quality_value" json:"quality_value,omitempty"`
 	IsUnsure     bool   `db:"is_unsure" json:"is_unsure"`

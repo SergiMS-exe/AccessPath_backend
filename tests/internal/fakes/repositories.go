@@ -102,6 +102,7 @@ type RepoPlace struct {
 	GetAccessibilityRowsFn func(ctx context.Context, placeID int64) ([]models.CriterionAggRow, error)
 	GetCriterionAggRowFn   func(ctx context.Context, placeID, criterionID int64) (*models.CriterionAggRow, error)
 	GetAggRowsByPlaceIDsFn func(ctx context.Context, placeIDs []int64) ([]models.CriterionAggRow, error)
+	GetAnswerCountsFn      func(ctx context.Context, placeID int64) ([]models.AnswerCountRow, error)
 }
 
 func (f *RepoPlace) FindAll(ctx context.Context, filters models.PlaceFilters) ([]models.Place, int, error) {
@@ -207,6 +208,13 @@ func (f *RepoPlace) GetAggRowsByPlaceIDs(ctx context.Context, placeIDs []int64) 
 		return f.GetAggRowsByPlaceIDsFn(ctx, placeIDs)
 	}
 	return nil, errors.New("RepoPlace.GetAggRowsByPlaceIDs not stubbed")
+}
+
+func (f *RepoPlace) GetAnswerCounts(ctx context.Context, placeID int64) ([]models.AnswerCountRow, error) {
+	if f.GetAnswerCountsFn != nil {
+		return f.GetAnswerCountsFn(ctx, placeID)
+	}
+	return nil, errors.New("RepoPlace.GetAnswerCounts not stubbed")
 }
 
 // RepoSubmission es un stub de repositories.SubmissionRepository.

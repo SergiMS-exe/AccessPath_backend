@@ -50,6 +50,8 @@ definitions:
         type: string
       quality_value:
         type: integer
+      short_label:
+        type: string
       sort_order:
         type: integer
     type: object
@@ -223,10 +225,19 @@ definitions:
         type: array
       prompt:
         type: string
+      short_label:
+        type: string
       sort_order:
         type: integer
       weight:
         type: integer
+    type: object
+  models.CriterionAnswer:
+    properties:
+      label:
+        type: string
+      short_label:
+        type: string
     type: object
   models.CriterionDetail:
     properties:
@@ -256,6 +267,8 @@ definitions:
         type: array
       prompt:
         type: string
+      short_label:
+        type: string
       sort_order:
         type: integer
       weight:
@@ -263,11 +276,18 @@ definitions:
     type: object
   models.CriterionScore:
     properties:
+      answer:
+        $ref: '#/definitions/models.CriterionAnswer'
       confidence:
         $ref: '#/definitions/models.Confidence'
       conflict:
         type: boolean
       criterion_id:
+        type: integer
+      depends_on_criterion_id:
+        description: |-
+          DependsOnCriterionID y Answer son campos nuevos y opcionales: los
+          clientes antiguos siguen funcionando sin ellos.
         type: integer
       is_blocking:
         type: boolean
@@ -294,6 +314,8 @@ definitions:
         type: string
       quality_p50:
         type: number
+      short_label:
+        type: string
       state:
         $ref: '#/definitions/models.AccessibilityState'
     type: object
@@ -364,6 +386,8 @@ definitions:
       n_defined:
         type: integer
       prompt:
+        type: string
+      short_label:
         type: string
       state:
         $ref: '#/definitions/models.AccessibilityState'
@@ -642,7 +666,7 @@ definitions:
         type: integer
       places:
         items:
-          $ref: '#/definitions/models.Place'
+          $ref: '#/definitions/models.PlaceMapItem'
         type: array
       suggestions:
         description: |-

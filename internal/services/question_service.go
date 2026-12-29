@@ -151,6 +151,15 @@ func (s *pgQuestionService) Next(ctx context.Context, userID, placeID int64) (*m
 		return &models.NextQuestionResponse{}, nil
 	}
 
+	candidates, pending := decisiveFirst(candidates,
+		func(c models.Criterion) int { r := aggByCrit[c.ID]; return r.NYes + r.NNo },
+		func(c models.Criterion) bool { return s.accSvc.DeriveCriterion(aggByCrit[c.ID]).Conflict },
+		s.cfg.ConfirmedMinDefined)
+	if pending {
+		chosen := candidates[0].criterion
+		return &models.NextQuestionResponse{Criterion: &chosen, Options: optsByCrit[chosen.ID]}, nil
+	}
+
 	sort.SliceStable(candidates, func(i, j int) bool {
 		return candidates[i].score > candidates[j].score
 	})

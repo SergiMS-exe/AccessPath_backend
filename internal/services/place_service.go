@@ -108,11 +108,12 @@ func (s *pgPlaceService) GetAll(ctx context.Context, filters models.PlaceFilters
 	if err != nil {
 		return nil, apperr.Wrap("places.list", err)
 	}
-	for i := range places {
-		places[i].Redact()
+	items, err := enrichPlaceMapItems(ctx, s.repo, s.accSvc, places)
+	if err != nil {
+		return nil, apperr.Wrap("places.list", err)
 	}
 	result := &models.PlaceListResult{
-		Places: places,
+		Places: items,
 		Total:  total,
 		Limit:  filters.Limit,
 		Offset: filters.Offset,
@@ -196,36 +197,9 @@ func (s *pgPlaceService) GetByBounds(ctx context.Context, filters models.BoundsF
 	if err != nil {
 		return nil, apperr.Wrap("places.map", err)
 	}
-	if len(places) == 0 {
-		return []models.PlaceMapItem{}, nil
-	}
-
-	ids := make([]int64, 0, len(places))
-	for _, p := range places {
-		ids = append(ids, p.ID)
-	}
-	rows, err := s.repo.GetAggRowsByPlaceIDs(ctx, ids)
+	items, err := enrichPlaceMapItems(ctx, s.repo, s.accSvc, places)
 	if err != nil {
 		return nil, apperr.Wrap("places.map", err)
-	}
-	rowsByPlace := map[int64][]models.CriterionAggRow{}
-	for _, row := range rows {
-		rowsByPlace[row.PlaceID] = append(rowsByPlace[row.PlaceID], row)
-	}
-
-	items := make([]models.PlaceMapItem, 0, len(places))
-	for _, p := range places {
-		p.Redact()
-		dims := s.accSvc.BuildDimensions(rowsByPlace[p.ID])
-		// El mapa no necesita el desglose criterio a criterio.
-		for i := range dims {
-			dims[i].Criteria = nil
-		}
-		items = append(items, models.PlaceMapItem{
-			Place:        p,
-			Dimensions:   dims,
-			OverallState: s.accSvc.OverallState(dims),
-		})
 	}
 	return items, nil
 }
@@ -303,9 +277,15 @@ func (s *pgPlaceService) GetByID(ctx context.Context, id, viewerID int64) (*mode
 	if viewerID <= 0 || place.CreatedBy != viewerID {
 		out.Redact()
 	}
+	accessibility := s.accSvc.BuildPlaceAccessibility(rows)
+	counts, err := s.repo.GetAnswerCounts(ctx, id)
+	if err != nil {
+		return nil, apperr.Wrap("places.detail", err)
+	}
+	applyMostVotedAnswers(&accessibility, counts)
 	detail := &models.PlaceDetail{
 		Place:         out,
-		Accessibility: s.accSvc.BuildPlaceAccessibility(rows),
+		Accessibility: accessibility,
 		Submissions:   submissions,
 	}
 	// Valoracion propia: se identifica por user_id (nunca por username).
@@ -787,4 +767,80 @@ func (s *pgPlaceService) prepareCriteria(ctx context.Context, op string, f *mode
 	out.MinDefined = t.ConfirmedMinDefined
 	out.MaxAgeDays = t.ConfirmedMaxAgeDays
 	return &out, nil
+}
+
+// enrichPlaceMapItems enriquece una lista de lugares con el estado por
+// dimension y el estado global. No incluye el desglose criterio a criterio.
+// Redacta los campos privados de cada lugar.
+func enrichPlaceMapItems(ctx context.Context, repo repositories.PlaceRepository, accSvc AccessibilityService, places []models.Place) ([]models.PlaceMapItem, error) {
+	items := make([]models.PlaceMapItem, 0, len(places))
+	if len(places) == 0 {
+		return items, nil
+	}
+	ids := make([]int64, 0, len(places))
+	for _, p := range places {
+		ids = append(ids, p.ID)
+	}
+	rows, err := repo.GetAggRowsByPlaceIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	rowsByPlace := map[int64][]models.CriterionAggRow{}
+	for _, row := range rows {
+		rowsByPlace[row.PlaceID] = append(rowsByPlace[row.PlaceID], row)
+	}
+	for _, p := range places {
+		p.Redact()
+		dims := accSvc.BuildDimensions(rowsByPlace[p.ID])
+		for i := range dims {
+			dims[i].Criteria = nil
+		}
+		items = append(items, models.PlaceMapItem{
+			Place:        p,
+			Dimensions:   dims,
+			OverallState: accSvc.OverallState(dims),
+		})
+	}
+	return items, nil
+}
+
+// applyMostVotedAnswers rellena Answer en cada CriterionScore segun su estado:
+// verde -> primera favorable; rojo -> primera desfavorable; amarillo -> primera
+// parcial o, si no hay, la primera de la lista; sin datos -> nil.
+func applyMostVotedAnswers(acc *models.PlaceAccessibility, counts []models.AnswerCountRow) {
+	byCrit := map[int64][]models.AnswerCountRow{}
+	for _, row := range counts {
+		byCrit[row.CriterionID] = append(byCrit[row.CriterionID], row)
+	}
+	for di := range acc.Dimensions {
+		for ci := range acc.Dimensions[di].Criteria {
+			cr := &acc.Dimensions[di].Criteria[ci]
+			cr.Answer = pickAnswer(cr.State, byCrit[cr.CriterionID])
+		}
+	}
+}
+
+func pickAnswer(state models.AccessibilityState, rows []models.AnswerCountRow) *models.CriterionAnswer {
+	if len(rows) == 0 || state == models.StateNoData {
+		return nil
+	}
+	var want string
+	switch state {
+	case models.StateGreen:
+		want = "favorable"
+	case models.StateRed:
+		want = "desfavorable"
+	case models.StateYellow:
+		want = "parcial"
+	}
+	for _, r := range rows {
+		if r.Outcome == want {
+			return &models.CriterionAnswer{Label: r.Label, ShortLabel: r.ShortLabel}
+		}
+	}
+	if state == models.StateYellow {
+		r := rows[0]
+		return &models.CriterionAnswer{Label: r.Label, ShortLabel: r.ShortLabel}
+	}
+	return nil
 }

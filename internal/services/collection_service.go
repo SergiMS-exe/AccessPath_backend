@@ -19,15 +19,17 @@ type CollectionService interface {
 	Delete(ctx context.Context, id, userID int64) error
 	AddPlace(ctx context.Context, collectionID, placeID, userID int64) error
 	RemovePlace(ctx context.Context, collectionID, placeID, userID int64) error
-	GetPlaces(ctx context.Context, collectionID, userID int64) ([]models.Place, error)
+	GetPlaces(ctx context.Context, collectionID, userID int64) ([]models.PlaceMapItem, error)
 }
 
 type pgCollectionService struct {
-	repo repositories.CollectionRepository
+	repo      repositories.CollectionRepository
+	placeRepo repositories.PlaceRepository
+	accSvc    AccessibilityService
 }
 
-func NewCollectionService(repo repositories.CollectionRepository) CollectionService {
-	return &pgCollectionService{repo: repo}
+func NewCollectionService(repo repositories.CollectionRepository, placeRepo repositories.PlaceRepository, accSvc AccessibilityService) CollectionService {
+	return &pgCollectionService{repo: repo, placeRepo: placeRepo, accSvc: accSvc}
 }
 
 var _ CollectionService = (*pgCollectionService)(nil)
@@ -118,7 +120,7 @@ func (s *pgCollectionService) RemovePlace(ctx context.Context, collectionID, pla
 	return nil
 }
 
-func (s *pgCollectionService) GetPlaces(ctx context.Context, collectionID, userID int64) ([]models.Place, error) {
+func (s *pgCollectionService) GetPlaces(ctx context.Context, collectionID, userID int64) ([]models.PlaceMapItem, error) {
 	if err := s.findOwned(ctx, "collections.places", collectionID, userID); err != nil {
 		return nil, err
 	}
@@ -126,8 +128,9 @@ func (s *pgCollectionService) GetPlaces(ctx context.Context, collectionID, userI
 	if err != nil {
 		return nil, apperr.Wrap("collections.places", err)
 	}
-	for i := range places {
-		places[i].Redact()
+	items, err := enrichPlaceMapItems(ctx, s.placeRepo, s.accSvc, places)
+	if err != nil {
+		return nil, apperr.Wrap("collections.places", err)
 	}
-	return places, nil
+	return items, nil
 }

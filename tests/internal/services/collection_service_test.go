@@ -17,7 +17,14 @@ import (
 
 func newColSvc(t *testing.T, repo *fakes.RepoCollection) services.CollectionService {
 	t.Helper()
-	return services.NewCollectionService(repo)
+	return services.NewCollectionService(repo, &fakes.RepoPlace{},
+		services.NewAccessibilityService(defaultThresholds()))
+}
+
+func newColSvcWithPlace(t *testing.T, repo *fakes.RepoCollection, placeRepo *fakes.RepoPlace) services.CollectionService {
+	t.Helper()
+	return services.NewCollectionService(repo, placeRepo,
+		services.NewAccessibilityService(defaultThresholds()))
 }
 
 func stubOwnedCollection(repo *fakes.RepoCollection, owner int64) {
@@ -156,11 +163,45 @@ func TestCollectionService_GetPlaces_Delegates(t *testing.T) {
 	repo.GetPlacesFn = func(_ context.Context, _ int64) ([]models.Place, error) {
 		return []models.Place{{ID: 1, Name: "x"}}, nil
 	}
-	svc := newColSvc(t, repo)
+	placeRepo := &fakes.RepoPlace{}
+	placeRepo.GetAggRowsByPlaceIDsFn = func(_ context.Context, ids []int64) ([]models.CriterionAggRow, error) {
+		assert.Equal(t, []int64{1}, ids)
+		return nil, nil
+	}
+	svc := newColSvcWithPlace(t, repo, placeRepo)
 
 	got, err := svc.GetPlaces(context.Background(), 1, 42)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
+	assert.Equal(t, int64(1), got[0].ID)
+	assert.Equal(t, models.StateNoData, got[0].OverallState)
+}
+
+func TestCollectionService_GetPlaces_IncludesOverallState(t *testing.T) {
+	repo := &fakes.RepoCollection{}
+	stubOwnedCollection(repo, 42)
+	repo.GetPlacesFn = func(_ context.Context, _ int64) ([]models.Place, error) {
+		return []models.Place{{ID: 1, Name: "x"}, {ID: 2, Name: "y"}}, nil
+	}
+	placeRepo := &fakes.RepoPlace{}
+	placeRepo.GetAggRowsByPlaceIDsFn = func(_ context.Context, ids []int64) ([]models.CriterionAggRow, error) {
+		assert.Equal(t, []int64{1, 2}, ids)
+		return []models.CriterionAggRow{
+			{PlaceID: 1, DimensionID: 10, DimensionKey: "mov", DimensionName: "Mov",
+				CriterionID: 100, CriterionKey: "ramp", IsBlocking: true,
+				NFavorable: 3, NYes: 3},
+			{PlaceID: 2, DimensionID: 10, DimensionKey: "mov", DimensionName: "Mov",
+				CriterionID: 100, CriterionKey: "ramp", IsBlocking: true,
+				NDesfavorable: 3, NNo: 3},
+		}, nil
+	}
+	svc := newColSvcWithPlace(t, repo, placeRepo)
+
+	got, err := svc.GetPlaces(context.Background(), 1, 42)
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, models.StateGreen, got[0].OverallState)
+	assert.Equal(t, models.StateRed, got[1].OverallState)
 }
 
 func TestCollectionService_GetPlaces_OtherUserForbidden(t *testing.T) {

@@ -59,6 +59,9 @@ func TestPlaceService_GetAll_HappyPath(t *testing.T) {
 		assert.Equal(t, 10, f.Limit, "filtros del handler llegan al repo")
 		return []models.Place{{ID: 1, Name: "x"}}, 1, nil
 	}
+	d.repo.GetAggRowsByPlaceIDsFn = func(_ context.Context, _ []int64) ([]models.CriterionAggRow, error) {
+		return nil, nil
+	}
 	svc := newPlaceService(d, 0)
 
 	got, err := svc.GetAll(context.Background(), models.PlaceFilters{Limit: 10})
@@ -242,6 +245,7 @@ func TestPlaceService_GetByID_AssemblesPlaceAccessibilityAndSubmissions(t *testi
 				NYes: 5, NNo: 0, QualityP50: floatPtr(4.5), NFavorable: 5},
 		}, nil
 	}
+	d.repo.GetAnswerCountsFn = func(_ context.Context, _ int64) ([]models.AnswerCountRow, error) { return nil, nil }
 	d.submissionSvc.GetByPlaceFn = func(_ context.Context, _, _ int64) ([]models.SubmissionWithDetails, error) {
 		return []models.SubmissionWithDetails{{Submission: models.Submission{ID: 99, PlaceID: 1}}}, nil
 	}
@@ -263,6 +267,7 @@ func TestPlaceService_GetByID_NilSubmissionsReplacedByEmptySlice(t *testing.T) {
 	d.repo.GetAccessibilityRowsFn = func(_ context.Context, _ int64) ([]models.CriterionAggRow, error) {
 		return nil, nil
 	}
+	d.repo.GetAnswerCountsFn = func(_ context.Context, _ int64) ([]models.AnswerCountRow, error) { return nil, nil }
 	d.submissionSvc.GetByPlaceFn = func(_ context.Context, _, _ int64) ([]models.SubmissionWithDetails, error) {
 		return nil, nil // explicit nil
 	}
@@ -372,6 +377,7 @@ func TestPlaceService_GetByID_PendingAndRejectedOnlyVisibleToAuthor(t *testing.T
 			return &models.Place{ID: id, Name: "x", ModerationStatus: status, CreatedBy: 7}, nil
 		}
 		d.repo.GetAccessibilityRowsFn = func(_ context.Context, _ int64) ([]models.CriterionAggRow, error) { return nil, nil }
+		d.repo.GetAnswerCountsFn = func(_ context.Context, _ int64) ([]models.AnswerCountRow, error) { return nil, nil }
 		d.submissionSvc.GetByPlaceFn = func(_ context.Context, _, _ int64) ([]models.SubmissionWithDetails, error) { return nil, nil }
 		svc := newPlaceService(d, 0)
 
@@ -394,6 +400,7 @@ func TestPlaceService_GetByID_RedactsAuthorOnlyFieldsForOthers(t *testing.T) {
 		return &models.Place{ID: id, ModerationStatus: "verified", CreatedBy: 7, SourceURL: &url}, nil
 	}
 	d.repo.GetAccessibilityRowsFn = func(_ context.Context, _ int64) ([]models.CriterionAggRow, error) { return nil, nil }
+	d.repo.GetAnswerCountsFn = func(_ context.Context, _ int64) ([]models.AnswerCountRow, error) { return nil, nil }
 	d.submissionSvc.GetByPlaceFn = func(_ context.Context, _, _ int64) ([]models.SubmissionWithDetails, error) { return nil, nil }
 	svc := newPlaceService(d, 0)
 
@@ -515,6 +522,9 @@ func TestPlaceService_GetAll_NonEmptyOrUnfilteredHasNoSuggestions(t *testing.T) 
 	d.repo.FindAllFn = func(_ context.Context, _ models.PlaceFilters) ([]models.Place, int, error) {
 		return []models.Place{{ID: 1, Name: "x"}}, 1, nil
 	}
+	d.repo.GetAggRowsByPlaceIDsFn = func(_ context.Context, _ []int64) ([]models.CriterionAggRow, error) {
+		return nil, nil
+	}
 	svc := newPlaceService(d, 0)
 
 	got, err := svc.GetAll(context.Background(), models.PlaceFilters{
@@ -565,6 +575,7 @@ func TestPlaceService_GetByID_IncludesMySubmissionOnlyForViewer(t *testing.T) {
 		return &models.Place{ID: id, ModerationStatus: "verified"}, nil
 	}
 	d.repo.GetAccessibilityRowsFn = func(_ context.Context, _ int64) ([]models.CriterionAggRow, error) { return nil, nil }
+	d.repo.GetAnswerCountsFn = func(_ context.Context, _ int64) ([]models.AnswerCountRow, error) { return nil, nil }
 	d.submissionSvc.GetByPlaceFn = func(_ context.Context, _, _ int64) ([]models.SubmissionWithDetails, error) {
 		// El autor aparece con otro username: la identificacion es por user_id.
 		return []models.SubmissionWithDetails{{Submission: models.Submission{UserID: 9}, Username: "ana"}}, nil
@@ -591,4 +602,114 @@ func TestPlaceService_GetByID_IncludesMySubmissionOnlyForViewer(t *testing.T) {
 	got, err = svc.GetByID(context.Background(), 1, 10) // otra persona
 	require.NoError(t, err)
 	assert.Nil(t, got.MySubmission)
+}
+
+func TestPlaceService_GetAll_IncludesOverallState(t *testing.T) {
+	d := newPlaceDeps()
+	d.repo.FindAllFn = func(_ context.Context, _ models.PlaceFilters) ([]models.Place, int, error) {
+		return []models.Place{{ID: 1, Name: "x"}, {ID: 2, Name: "y"}}, 2, nil
+	}
+	d.repo.GetAggRowsByPlaceIDsFn = func(_ context.Context, ids []int64) ([]models.CriterionAggRow, error) {
+		assert.Equal(t, []int64{1, 2}, ids)
+		return []models.CriterionAggRow{
+			{PlaceID: 1, DimensionID: 10, DimensionKey: "mov", DimensionName: "Mov",
+				CriterionID: 100, CriterionKey: "ramp", IsBlocking: true, NFavorable: 3, NYes: 3},
+			{PlaceID: 2, DimensionID: 10, DimensionKey: "mov", DimensionName: "Mov",
+				CriterionID: 100, CriterionKey: "ramp", IsBlocking: true, NDesfavorable: 3, NNo: 3},
+		}, nil
+	}
+	svc := newPlaceService(d, 0)
+
+	got, err := svc.GetAll(context.Background(), models.PlaceFilters{Limit: 20})
+	require.NoError(t, err)
+	require.Len(t, got.Places, 2)
+	assert.Equal(t, models.StateGreen, got.Places[0].OverallState)
+	assert.Equal(t, models.StateRed, got.Places[1].OverallState)
+	assert.Nil(t, got.Places[0].Dimensions[0].Criteria, "la lista no lleva desglose por criterio")
+}
+
+func TestPlaceService_GetByID_PicksMostVotedAnswer(t *testing.T) {
+	cases := []struct {
+		name  string
+		row   models.CriterionAggRow
+		count []models.AnswerCountRow
+		want  *models.CriterionAnswer
+	}{
+		{
+			name: "verde repartido entre dos favorables: primera favorable",
+			row:  models.CriterionAggRow{CriterionID: 100, NFavorable: 4, NYes: 4},
+			count: []models.AnswerCountRow{
+				{CriterionID: 100, Label: "Rampa cómoda", ShortLabel: "Rampa cómoda", Outcome: "favorable", N: 2},
+				{CriterionID: 100, Label: "Sin escalón", ShortLabel: "Sin escalón", Outcome: "favorable", N: 2},
+			},
+			want: &models.CriterionAnswer{Label: "Rampa cómoda", ShortLabel: "Rampa cómoda"},
+		},
+		{
+			name: "rojo: primera desfavorable",
+			row:  models.CriterionAggRow{CriterionID: 100, NDesfavorable: 3, NNo: 3},
+			count: []models.AnswerCountRow{
+				{CriterionID: 100, Label: "No pasa", ShortLabel: "No pasa", Outcome: "desfavorable", N: 3},
+				{CriterionID: 100, Label: "Pasa justa", ShortLabel: "Pasa justa", Outcome: "parcial", N: 1},
+			},
+			want: &models.CriterionAnswer{Label: "No pasa", ShortLabel: "No pasa"},
+		},
+		{
+			name: "amarillo: primera parcial aunque no sea la mas votada",
+			row:  models.CriterionAggRow{CriterionID: 100, NFavorable: 2, NParcial: 2, NDesfavorable: 1, NYes: 2, NNo: 1},
+			count: []models.AnswerCountRow{
+				{CriterionID: 100, Label: "Sin escalón", ShortLabel: "Sin escalón", Outcome: "favorable", N: 2},
+				{CriterionID: 100, Label: "Rampa difícil", ShortLabel: "Rampa difícil", Outcome: "parcial", N: 2},
+				{CriterionID: 100, Label: "Tiene un escalón", ShortLabel: "Tiene un escalón", Outcome: "desfavorable", N: 1},
+			},
+			want: &models.CriterionAnswer{Label: "Rampa difícil", ShortLabel: "Rampa difícil"},
+		},
+		{
+			name: "amarillo por conflicto sin parcial: primera de la lista",
+			row:  models.CriterionAggRow{CriterionID: 100, NFavorable: 2, NDesfavorable: 2, NYes: 2, NNo: 2},
+			count: []models.AnswerCountRow{
+				{CriterionID: 100, Label: "Sin escalón", ShortLabel: "Sin escalón", Outcome: "favorable", N: 2},
+				{CriterionID: 100, Label: "Tiene un escalón", ShortLabel: "Tiene un escalón", Outcome: "desfavorable", N: 2},
+			},
+			want: &models.CriterionAnswer{Label: "Sin escalón", ShortLabel: "Sin escalón"},
+		},
+		{
+			name: "sin datos: nil",
+			row:  models.CriterionAggRow{CriterionID: 100},
+			count: []models.AnswerCountRow{
+				{CriterionID: 100, Label: "Sin escalón", ShortLabel: "Sin escalón", Outcome: "favorable", N: 1},
+			},
+			want: nil,
+		},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			d := newPlaceDeps()
+			d.repo.FindByIDFn = func(_ context.Context, id int64) (*models.Place, error) {
+				return &models.Place{ID: id, ModerationStatus: "verified"}, nil
+			}
+			row := tt.row
+			row.PlaceID = 1
+			row.DimensionID = 10
+			row.DimensionKey = "acceso"
+			row.DimensionName = "Acceso"
+			row.CriterionKey = "acceso.entrada"
+			row.ShortLabel = "Entrada"
+			d.repo.GetAccessibilityRowsFn = func(_ context.Context, _ int64) ([]models.CriterionAggRow, error) {
+				return []models.CriterionAggRow{row}, nil
+			}
+			d.repo.GetAnswerCountsFn = func(_ context.Context, _ int64) ([]models.AnswerCountRow, error) {
+				return tt.count, nil
+			}
+			d.submissionSvc.GetByPlaceFn = func(_ context.Context, _, _ int64) ([]models.SubmissionWithDetails, error) {
+				return nil, nil
+			}
+			svc := newPlaceService(d, 0)
+
+			got, err := svc.GetByID(context.Background(), 1, 0)
+			require.NoError(t, err)
+			require.Len(t, got.Accessibility.Dimensions, 1)
+			require.Len(t, got.Accessibility.Dimensions[0].Criteria, 1)
+			assert.Equal(t, tt.want, got.Accessibility.Dimensions[0].Criteria[0].Answer)
+		})
+	}
 }

@@ -60,36 +60,9 @@ func (s *pgSavedPlaceService) List(ctx context.Context, userID int64) ([]models.
 	if err != nil {
 		return nil, apperr.Wrap("saved_places.list", err)
 	}
-	if len(places) == 0 {
-		return []models.PlaceMapItem{}, nil
-	}
-
-	ids := make([]int64, 0, len(places))
-	for _, p := range places {
-		ids = append(ids, p.ID)
-	}
-	rows, err := s.placeRepo.GetAggRowsByPlaceIDs(ctx, ids)
+	items, err := enrichPlaceMapItems(ctx, s.placeRepo, s.accSvc, places)
 	if err != nil {
 		return nil, apperr.Wrap("saved_places.list", err)
-	}
-	rowsByPlace := map[int64][]models.CriterionAggRow{}
-	for _, row := range rows {
-		rowsByPlace[row.PlaceID] = append(rowsByPlace[row.PlaceID], row)
-	}
-
-	items := make([]models.PlaceMapItem, 0, len(places))
-	for _, p := range places {
-		p.Redact()
-		dims := s.accSvc.BuildDimensions(rowsByPlace[p.ID])
-		// La lista no necesita el desglose criterio a criterio.
-		for i := range dims {
-			dims[i].Criteria = nil
-		}
-		items = append(items, models.PlaceMapItem{
-			Place:        p,
-			Dimensions:   dims,
-			OverallState: s.accSvc.OverallState(dims),
-		})
 	}
 	return items, nil
 }

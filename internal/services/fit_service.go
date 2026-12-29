@@ -20,7 +20,7 @@ const MaxFitPlaces = 100
 
 var fitLabels = map[string]string{
 	models.FitEncaja:      "Encaja contigo",
-	models.FitConReservas: "Con reservas",
+	models.FitConReservas: "Encaja con salvedades",
 	models.FitNoEncaja:    "No encaja",
 	models.FitFaltanDatos: "Faltan datos",
 }
@@ -57,7 +57,7 @@ func ComputeFit(acc AccessibilityService, crits []FitCriterion) models.FitResult
 
 	for _, c := range crits {
 		score := acc.DeriveCriterion(c.Row)
-		item := models.FitItem{CriterionKey: c.Key, Prompt: c.Prompt, Level: c.Level, State: score.State, NDefined: score.Confidence.NDefined}
+		item := models.FitItem{CriterionKey: c.Key, Prompt: c.Prompt, ShortLabel: score.ShortLabel, Level: c.Level, State: score.State, NDefined: score.Confidence.NDefined}
 		if !c.Applicable {
 			res.NotApplicable = append(res.NotApplicable, item)
 			continue
@@ -235,7 +235,7 @@ func (s *pgFitService) build(fc *userFitContext, rows []models.CriterionAggRow) 
 		crit := fc.meta[k]
 		row, ok := byKey[k]
 		if !ok {
-			row = models.CriterionAggRow{CriterionID: crit.ID, CriterionKey: k, Prompt: crit.Prompt}
+			row = models.CriterionAggRow{CriterionID: crit.ID, CriterionKey: k, Prompt: crit.Prompt, ShortLabel: crit.ShortLabel, DependsOnCriterionID: crit.DependsOnCriterionID}
 		}
 		out = append(out, FitCriterion{
 			Key: k, Prompt: crit.Prompt, Level: fc.levels[k],

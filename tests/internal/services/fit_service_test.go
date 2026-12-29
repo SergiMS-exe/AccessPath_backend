@@ -237,3 +237,16 @@ func TestFit_BatchForListsAndLimit(t *testing.T) {
 	_, err = svc.ForPlaces(ctx, uid, ids)
 	assert.Error(t, err, fmt.Sprintf("maximo %d lugares", services.MaxFitPlaces))
 }
+
+func TestComputeFit_FillsShortLabelAndNewLabel(t *testing.T) {
+	c := services.FitCriterion{
+		Key: "aseos.espacio_giro", Prompt: "¿Cabe giro?",
+		Level: ess, Applicable: true,
+		Row: models.CriterionAggRow{CriterionKey: "aseos.espacio_giro", ShortLabel: "Giro con silla", NParcial: 3},
+	}
+	res := fitOf(c)
+	assert.Equal(t, models.FitConReservas, res.Result)
+	assert.Equal(t, "Encaja con salvedades", res.Label)
+	require.Len(t, res.Reservations, 1)
+	assert.Equal(t, "Giro con silla", res.Reservations[0].ShortLabel)
+}

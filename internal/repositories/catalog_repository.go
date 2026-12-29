@@ -27,8 +27,8 @@ func NewCatalogRepository(db *pgxpool.Pool) CatalogRepository {
 
 var _ CatalogRepository = (*pgCatalogRepository)(nil)
 
-const criterionColumns = `id, code, dimension_id, key, prompt, profile_tags, weight, is_blocking, is_starter, depends_on_criterion_id, sort_order, active`
-const answerOptionColumns = `id, criterion_id, label, exists_value, quality_value, is_unsure, sort_order, outcome`
+const criterionColumns = `id, code, dimension_id, key, prompt, short_label, profile_tags, weight, is_blocking, is_starter, depends_on_criterion_id, sort_order, active`
+const answerOptionColumns = `id, criterion_id, label, short_label, exists_value, quality_value, is_unsure, sort_order, outcome`
 
 // GetCatalog devuelve las dimensiones activas con sus criterios activos y opciones,
 // ordenado por sort_order. Ensambla el arbol en Go a partir de tres queries.

@@ -18,6 +18,7 @@ const (
 type FitItem struct {
 	CriterionKey string             `json:"criterion_key"`
 	Prompt       string             `json:"prompt"`
+	ShortLabel   string             `json:"short_label"`
 	Level        string             `json:"level"` // imprescindible | preferible
 	State        AccessibilityState `json:"state"`
 	NDefined     int                `json:"n_defined"`
