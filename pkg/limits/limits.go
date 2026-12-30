@@ -2,6 +2,8 @@
 // handlers, servicios y repositorios usen las mismas cotas reutilizables.
 package limits
 
+import "time"
+
 const (
 	// Paginacion / listados.
 	DefaultPlacesLimit = 20
@@ -12,6 +14,13 @@ const (
 	MaxNearbyLimit     = 100
 	DefaultSearchLimit = 10
 	MaxSearchLimit     = 20
+	MaxSearchRunes     = 200
+
+	// "Que cuenta la gente". Las apps antiguas no paginan: reciben las mas
+	// recientes hasta MaxSubmissionsLegacy.
+	DefaultSubmissionsLimit = 20
+	MaxSubmissionsLimit     = 50
+	MaxSubmissionsLegacy    = 200
 
 	// Radio de busqueda cercana (km).
 	DefaultNearbyRadiusKm = 5.0
@@ -34,6 +43,11 @@ const (
 	MaxPhotoBase64Len      = 8 << 20
 	MaxPhotoDimension      = 10000
 	MaxPhotoPixels         = 40_000_000
+	// MaxPhotoSaves limita los guardados con fotos simultaneos: cada uno ocupa
+	// un nucleo, hasta 4 bytes por pixel y una conexion a la base de datos.
+	MaxPhotoSaves = 3
+	// UploadTimeout es el plazo de PUT /submissions (fotos por red movil).
+	UploadTimeout = 2 * time.Minute
 
 	// Rate limits por endpoint (peticiones por ventana). Se exponen aqui para
 	// que rutas y tests compartan la misma politica.

@@ -82,7 +82,10 @@ func main() {
 	}
 
 	// 2b. Conectar a PostgreSQL
-	db, err := database.NewPostgresConnection(cfg.DatabaseURL)
+	db, err := database.NewPostgresConnection(cfg.DatabaseURL, database.PoolOptions{
+		MaxConns:         int32(min(max(cfg.DBMaxConns, 1), 1000)), //nolint:gosec // acotado
+		StatementTimeout: cfg.DBStatementTimeout,
+	})
 	if err != nil {
 		log.Fatalf("no se pudo conectar a la base de datos: %v", err)
 	}
@@ -133,11 +136,14 @@ func main() {
 
 	// 7. Configurar servidor HTTP
 	srv := &http.Server{
-		Addr:         ":" + cfg.Port,
-		Handler:      r,
-		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 10 * time.Second,
-		IdleTimeout:  60 * time.Second,
+		Addr:    ":" + cfg.Port,
+		Handler: r,
+		// Plazos cortos para todo; PUT /submissions los amplia en su ruta
+		// (middleware.ExtendDeadlines) porque sube fotos.
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	// 8. Arrancar en goroutine para graceful shutdown

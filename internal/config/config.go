@@ -34,6 +34,13 @@ type Config struct {
 	PlacesLinkTimeout      time.Duration
 	PlacesLinkMaxRedirects int
 
+	// Rendimiento: tamano del pool, tope por consulta SQL y proteccion del
+	// buscador (peticiones simultaneas y tiempo maximo de cada una).
+	DBMaxConns          int
+	DBStatementTimeout  time.Duration
+	SearchMaxConcurrent int
+	SearchTimeout       time.Duration
+
 	Accessibility *AccessibilityThresholds
 	// Needs define los criterios imprescindibles por defecto de cada necesidad.
 	Needs *NeedsConfig
@@ -99,6 +106,11 @@ func Load() *Config {
 
 		PlacesLinkTimeout:      getEnvDuration("PLACES_LINK_TIMEOUT", 5*time.Second),
 		PlacesLinkMaxRedirects: getEnvInt("PLACES_LINK_MAX_REDIRECTS", 3),
+
+		DBMaxConns:          getEnvInt("DB_MAX_CONNS", 25),
+		DBStatementTimeout:  getEnvDuration("DB_STATEMENT_TIMEOUT", 8*time.Second),
+		SearchMaxConcurrent: getEnvInt("SEARCH_MAX_CONCURRENT", 8),
+		SearchTimeout:       getEnvDuration("SEARCH_TIMEOUT", 3*time.Second),
 
 		Accessibility: LoadAccessibilityThresholds(getEnv("ACCESSIBILITY_CONFIG_PATH", "config/accessibility.json")),
 		Needs:         LoadNeedsConfig(getEnv("NEEDS_CONFIG_PATH", "config/needs.json")),

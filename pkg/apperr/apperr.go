@@ -7,9 +7,12 @@
 package apperr
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // AppError es el error de aplicacion. Implementa `error` y se desenvuelve con
@@ -116,6 +119,23 @@ func Forbidden(op, user string) *AppError {
 func TooManyRequests(op string) *AppError {
 	return New(op, "rate_limited", http.StatusTooManyRequests,
 		"Demasiadas solicitudes. Vuelve a intentarlo en unos minutos.", nil)
+}
+
+// Overloaded error 503: el servidor no puede atender la peticion a tiempo. El
+// cliente puede reintentar (se envia Retry-After).
+func Overloaded(op string, cause error) *AppError {
+	return New(op, "overloaded", http.StatusServiceUnavailable,
+		"Hay mucha gente usando AccessPath ahora mismo. Vuelve a intentarlo en unos segundos.", cause)
+}
+
+// IsTimeout reconoce un plazo vencido en la peticion o una consulta cancelada
+// (statement_timeout o cancelacion: codigo 57014 de PostgreSQL).
+func IsTimeout(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "57014"
 }
 
 // --- Dominio places ---

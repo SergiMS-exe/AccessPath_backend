@@ -200,6 +200,13 @@ func Respond(c *gin.Context, err error) bool {
 		return false
 	}
 
+	// Los servicios envuelven los errores en *AppError (500): el agotamiento de
+	// tiempo se reconoce antes para responder 503 y que el cliente reintente.
+	if apperr.IsTimeout(err) {
+		apperr.RespondInternal(c, apperr.Overloaded(opFromRequest(c), err))
+		return true
+	}
+
 	// Si ya es *AppError, pasa tal cual (preserva code/http_status ya tipados).
 	var ae *apperr.AppError
 	if errors.As(err, &ae) {

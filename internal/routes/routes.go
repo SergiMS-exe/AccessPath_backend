@@ -95,6 +95,12 @@ func Setup(h *Handlers, cache *redis.Client, cfg *config.Config) *gin.Engine {
 	rlResolveLink := middleware.RateLimit(cache, middleware.KeyByUserID, limits.RateLimitResolveLinkPerHour, time.Hour)
 	rlCommunity := middleware.RateLimit(cache, middleware.KeyByUserID, limits.RateLimitCommunityPerDay, 24*time.Hour)
 
+	// Por debajo del WriteTimeout del servidor, para poder contestar un 503.
+	readTimeout := middleware.RequestTimeout(9 * time.Second)
+	searchSlots := middleware.ConcurrencyLimit(cfg.SearchMaxConcurrent, time.Second)
+	searchTimeout := middleware.RequestTimeout(cfg.SearchTimeout)
+	uploadDeadlines := middleware.ExtendDeadlines(limits.UploadTimeout)
+
 	v1 := r.Group("/api/v1")
 	{
 		// Auth - publica, con rate limit por IP.
@@ -126,13 +132,13 @@ func Setup(h *Handlers, cache *redis.Client, cfg *config.Config) *gin.Engine {
 		v1.GET("/dimensions", h.Catalog.GetDimensions)
 
 		// Places
-		places := v1.Group("/places")
+		places := v1.Group("/places", readTimeout)
 		{
 			places.GET("", middleware.Cache(cache, "places"), h.Place.GetAll)
 			places.GET("/sitemap", h.Sitemap.List)
 			places.GET("/map", h.Place.GetByBounds)
 			places.GET("/nearby", middleware.Cache(cache, "nearby"), h.Place.GetNearby)
-			places.GET("/search", rlSearch, h.Place.Search)
+			places.GET("/search", rlSearch, middleware.CacheSearch(cache), searchSlots, searchTimeout, h.Place.Search)
 			places.GET("/filter-suggestions", h.Place.SuggestFilters)
 			places.POST("/from-catalog", auth, rlFromCatalog, h.Place.ImportFromCatalog)
 			places.POST("/resolve-link", auth, rlResolveLink, h.Place.ResolveLink)
@@ -172,7 +178,7 @@ func Setup(h *Handlers, cache *redis.Client, cfg *config.Config) *gin.Engine {
 		submissions := v1.Group("/submissions")
 		submissions.Use(auth)
 		{
-			submissions.PUT("", rlSubmission, h.Submission.Save)
+			submissions.PUT("", rlSubmission, uploadDeadlines, h.Submission.Save)
 		}
 
 		// Perfil funcional del usuario (opt-in)

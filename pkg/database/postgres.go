@@ -2,13 +2,24 @@ package database
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgconn/ctxwatch"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func NewPostgresConnection(databaseURL string) (*pgxpool.Pool, error) {
+// PoolOptions ajusta el pool de la API.
+type PoolOptions struct {
+	MaxConns int32
+	// StatementTimeout corta en el servidor cualquier consulta mas larga.
+	StatementTimeout time.Duration
+}
+
+// NewPostgresConnection abre el pool de la API y comprueba que responde.
+func NewPostgresConnection(databaseURL string, opts PoolOptions) (*pgxpool.Pool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -17,8 +28,25 @@ func NewPostgresConnection(databaseURL string) (*pgxpool.Pool, error) {
 		return nil, err
 	}
 
-	config.MaxConns = 25
-	config.MinConns = 5
+	if opts.MaxConns < 1 {
+		opts.MaxConns = 25
+	}
+	config.MaxConns = opts.MaxConns
+	config.MinConns = min(5, opts.MaxConns)
+	if opts.StatementTimeout > 0 {
+		config.ConnConfig.RuntimeParams["statement_timeout"] =
+			strconv.FormatInt(opts.StatementTimeout.Milliseconds(), 10)
+	}
+	// Si el contexto de la peticion vence o el cliente se desconecta, se cancela
+	// tambien la consulta en PostgreSQL. Por defecto pgx solo cierra la conexion
+	// y el servidor seguiria trabajando en una respuesta que nadie espera.
+	config.ConnConfig.BuildContextWatcherHandler = func(pc *pgconn.PgConn) ctxwatch.Handler {
+		return &pgconn.CancelRequestContextWatcherHandler{
+			Conn:               pc,
+			CancelRequestDelay: 0,
+			DeadlineDelay:      time.Second,
+		}
+	}
 	config.MaxConnLifetime = time.Hour
 	config.MaxConnIdleTime = 30 * time.Minute
 

@@ -1999,8 +1999,14 @@ const docTemplate = `{
                     },
                     {
                         "type": "integer",
-                        "description": "Desplazamiento",
+                        "description": "Desplazamiento (mejor after_id)",
                         "name": "offset",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Id del ultimo lugar recibido",
+                        "name": "after_id",
                         "in": "query"
                     }
                 ],
@@ -2059,7 +2065,7 @@ const docTemplate = `{
         },
         "/places/{id}/submissions": {
             "get": {
-                "description": "\"Que cuenta la gente\": submissions (comentario + fotos).",
+                "description": "\"Que cuenta la gente\": submissions (comentario + fotos), de la mas reciente a la mas antigua. Hay mas paginas mientras lleguen ` + "`" + `limit` + "`" + ` elementos.",
                 "produces": [
                     "application/json"
                 ],
@@ -2074,6 +2080,18 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Tamano de pagina (max. 50). Sin el, hasta 200 (apps antiguas)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Id de la ultima valoracion recibida, para pedir las siguientes",
+                        "name": "before_id",
+                        "in": "query"
                     }
                 ],
                 "responses": {

@@ -2152,12 +2152,21 @@ paths:
       - contributions
   /places/{id}/submissions:
     get:
-      description: '"Que cuenta la gente": submissions (comentario + fotos).'
+      description: '"Que cuenta la gente": submissions (comentario + fotos), de la
+        mas reciente a la mas antigua. Hay mas paginas mientras lleguen `limit` elementos.'
       parameters:
       - description: ID del lugar
         in: path
         name: id
         required: true
+        type: integer
+      - description: Tamano de pagina (max. 50). Sin el, hasta 200 (apps antiguas)
+        in: query
+        name: limit
+        type: integer
+      - description: Id de la ultima valoracion recibida, para pedir las siguientes
+        in: query
+        name: before_id
         type: integer
       produces:
       - application/json
@@ -2555,9 +2564,13 @@ paths:
         in: query
         name: limit
         type: integer
-      - description: Desplazamiento
+      - description: Desplazamiento (mejor after_id)
         in: query
         name: offset
+        type: integer
+      - description: Id del ultimo lugar recibido
+        in: query
+        name: after_id
         type: integer
       produces:
       - application/json

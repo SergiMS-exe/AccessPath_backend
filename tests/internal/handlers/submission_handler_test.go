@@ -119,3 +119,27 @@ func TestSubmissionHandler_Save_HappyPathReturns200(t *testing.T) {
 		`{"place_id":1,"comment":"ok"}`)
 	assert.Equal(t, http.StatusOK, w.Code)
 }
+
+func TestSubmissionHandler_GetByPlace_Pagination(t *testing.T) {
+	for _, tc := range []struct {
+		query string
+		code  int
+		page  models.SubmissionPage
+	}{
+		{"", http.StatusOK, models.SubmissionPage{Limit: 200}},
+		{"?limit=10", http.StatusOK, models.SubmissionPage{Limit: 10}},
+		{"?limit=9999", http.StatusOK, models.SubmissionPage{Limit: 20}},
+		{"?before_id=7", http.StatusOK, models.SubmissionPage{Limit: 20, BeforeID: 7}},
+		{"?before_id=x", http.StatusBadRequest, models.SubmissionPage{}},
+	} {
+		svc := &fakes.SvcSubmission{GetByPlaceFn: func(context.Context, int64, int64) ([]models.SubmissionWithDetails, error) {
+			return nil, nil
+		}}
+		r := gin.New()
+		r.GET("/places/:id/submissions", handlers.NewSubmissionHandler(svc).GetByPlace)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/places/1/submissions"+tc.query, nil))
+		assert.Equal(t, tc.code, w.Code, tc.query)
+		assert.Equal(t, tc.page, svc.Page, tc.query)
+	}
+}

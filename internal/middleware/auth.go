@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"accesspath/pkg/apperr"
 	"accesspath/pkg/response"
 	"accesspath/pkg/token"
 
@@ -117,6 +118,9 @@ func authenticateBearer(c *gin.Context, jwtSecret string, resolve EmailResolver,
 
 	if sid, _ := claims[token.ClaimSession].(string); sid != "" && validate != nil {
 		active, err := validate(c.Request.Context(), sid)
+		if rejectIfTimeout(c, err) {
+			return "", 0, false
+		}
 		if err != nil || !active {
 			rejectAuth(c, "sesión no válida")
 			return "", 0, false
@@ -126,6 +130,9 @@ func authenticateBearer(c *gin.Context, jwtSecret string, resolve EmailResolver,
 	var userID int64
 	if resolve != nil {
 		resolved, err := resolve(c.Request.Context(), email)
+		if rejectIfTimeout(c, err) {
+			return "", 0, false
+		}
 		if err != nil || resolved <= 0 {
 			rejectAuth(c, "token inválido")
 			return "", 0, false
@@ -133,6 +140,16 @@ func authenticateBearer(c *gin.Context, jwtSecret string, resolve EmailResolver,
 		userID = resolved
 	}
 	return email, userID, true
+}
+
+// rejectIfTimeout responde 503 si no dio tiempo a comprobar la sesion. Un 401
+// haria que la app cerrara una sesion que sigue siendo valida.
+func rejectIfTimeout(c *gin.Context, err error) bool {
+	if err == nil || !apperr.IsTimeout(err) {
+		return false
+	}
+	apperr.RespondInternal(c, apperr.Overloaded("auth.session", err))
+	return true
 }
 
 func rejectAuth(c *gin.Context, msg string) {

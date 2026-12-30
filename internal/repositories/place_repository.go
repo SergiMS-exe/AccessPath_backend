@@ -6,6 +6,7 @@ import (
 
 	"accesspath/internal/models"
 	"accesspath/pkg/limits"
+	"accesspath/pkg/textsearch"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -251,22 +252,21 @@ func (r *pgPlaceRepository) SearchVerified(ctx context.Context, query string, li
 		limit = 10
 	}
 
-	// Mismo criterio que el buscador del catalogo: ILIKE (subcadena) + `%>`
-	// (similitud por palabra) sobre las columnas generadas `search_*`, que
-	// ya estan normalizadas (sin acentos ni dieresis). El texto de busqueda
-	// se normaliza con la misma funcion, asi que "guelu" encuentra "Güelu".
+	// Misma preseleccion acotada de candidatos que el buscador del catalogo
+	// (textsearch.Candidates) sobre las columnas generadas `search_*`, ya
+	// normalizadas: "guelu" encuentra "Güelu".
 	extra, args := criteriaConditions(criteria, []any{query})
+	cands, args := textsearch.Candidates(textsearch.Source{
+		Table: "place p",
+		Alias: "p",
+		Key:   "id",
+		Where: `p.deleted_at IS NULL AND p.moderation_status = 'verified'` + extra,
+	}, query, args)
 	args = append(args, limit)
 	rows, err := r.db.Query(ctx,
-		`SELECT `+placeColumnsP+`
-		 FROM place p
-		 WHERE p.deleted_at IS NULL
-		   AND p.moderation_status = 'verified'
-		   AND (
-		         p.search_name ILIKE '%' || accesspath.like_escape(accesspath.normalize_text($1)) || '%' ESCAPE '\'
-		      OR p.search_address ILIKE '%' || accesspath.like_escape(accesspath.normalize_text($1)) || '%' ESCAPE '\'
-		      OR p.search_name %> accesspath.normalize_text($1)
-		   )`+extra+
+		`WITH `+cands+`
+		 SELECT `+placeColumnsP+`
+		 FROM place p JOIN cand USING (id)`+
 			fmt.Sprintf(`
 		 ORDER BY
 		     (p.search_name = accesspath.normalize_text($1)) DESC,
@@ -275,7 +275,7 @@ func (r *pgPlaceRepository) SearchVerified(ctx context.Context, query string, li
 		     similarity(p.search_name, accesspath.normalize_text($1)) DESC,
 		     p.created_at DESC, p.id DESC
 		 LIMIT $%d`, len(args)),
-		args...)
+		append([]any{pgx.QueryExecModeCacheDescribe}, args...)...)
 	if err != nil {
 		return nil, err
 	}

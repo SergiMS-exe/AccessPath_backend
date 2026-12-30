@@ -232,7 +232,13 @@ func (h *PlaceHandler) GetByID(c *gin.Context) {
 	}
 
 	viewerID, _ := middleware.UserID(c)
-	detail, err := h.service.GetByID(c.Request.Context(), id, viewerID)
+	// Las apps antiguas no envian submissions_limit: reciben una lista larga
+	// (acotada) porque no saben pedir mas.
+	submissionsLimit := limits.MaxSubmissionsLegacy
+	if c.Query("submissions_limit") != "" {
+		submissionsLimit = parseSubmissionsLimit(c, "submissions_limit")
+	}
+	detail, err := h.service.GetByID(c.Request.Context(), id, viewerID, submissionsLimit)
 	if Respond(c, err) {
 		return
 	}
@@ -274,6 +280,11 @@ func (h *PlaceHandler) Search(c *gin.Context) {
 	if err := validate.MinLen(strings.TrimSpace(q), "q", 3); err != nil {
 		Respond(c, apperr.Validation("places.search", "q",
 			"la busqueda necesita al menos 3 caracteres"))
+		return
+	}
+
+	if err := validate.MaxLen(q, "q", limits.MaxSearchRunes); err != nil {
+		Respond(c, apperr.Validation("places.search", "q", "la busqueda es demasiado larga"))
 		return
 	}
 

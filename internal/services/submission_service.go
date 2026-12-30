@@ -35,6 +35,9 @@ type SubmissionService interface {
 	// Save publica en una sola operacion respuestas, comentario y fotos.
 	Save(ctx context.Context, userID int64, req models.SubmissionRequest) (*models.MySubmission, error)
 	GetByPlace(ctx context.Context, placeID, viewerID int64) ([]models.SubmissionWithDetails, error)
+	// GetPage devuelve una pagina y CountByPlace el total visible para viewerID.
+	GetPage(ctx context.Context, placeID, viewerID int64, page models.SubmissionPage) ([]models.SubmissionWithDetails, error)
+	CountByPlace(ctx context.Context, placeID, viewerID int64) (int, error)
 	// GetMine devuelve la valoracion del usuario en el lugar (nil si no hay).
 	GetMine(ctx context.Context, userID, placeID int64) (*models.MySubmission, error)
 }
@@ -61,6 +64,7 @@ type pgSubmissionService struct {
 	contribRepo    repositories.ContributionRepository
 	catalogRepo    repositories.CatalogRepository
 	placeRepo      repositories.PlaceRepository
+	photoSlots     chan struct{}
 }
 
 // SubmissionOption configura dependencias opcionales de SubmissionService.
@@ -86,6 +90,7 @@ func NewSubmissionService(
 		submissionRepo: submissionRepo,
 		photoRepo:      photoRepo,
 		photoSvc:       photoSvc,
+		photoSlots:     make(chan struct{}, limits.MaxPhotoSaves),
 	}
 	for _, o := range opts {
 		o(s)
@@ -225,6 +230,17 @@ func (s *pgSubmissionService) Save(ctx context.Context, userID int64, req models
 		}
 		if _, err := normDesc(u.Description); err != nil {
 			return nil, err
+		}
+	}
+
+	// Se espera turno ANTES de abrir la transaccion: asi los guardados con fotos
+	// en cola no retienen conexiones del pool.
+	if len(prepared) > 0 {
+		select {
+		case s.photoSlots <- struct{}{}:
+			defer func() { <-s.photoSlots }()
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		}
 	}
 
@@ -453,9 +469,19 @@ func (s *pgSubmissionService) GetMine(ctx context.Context, userID, placeID int64
 	return out, nil
 }
 
-// GetByPlace devuelve los comentarios + fotos de un lugar ("que cuenta la gente").
+// GetByPlace devuelve los comentarios + fotos mas recientes de un lugar, hasta
+// limits.MaxSubmissionsLegacy (clientes que no paginan).
 func (s *pgSubmissionService) GetByPlace(ctx context.Context, placeID, viewerID int64) ([]models.SubmissionWithDetails, error) {
-	submissions, err := s.submissionRepo.FindByPlace(ctx, placeID, viewerID)
+	return s.GetPage(ctx, placeID, viewerID, models.SubmissionPage{Limit: limits.MaxSubmissionsLegacy})
+}
+
+func (s *pgSubmissionService) CountByPlace(ctx context.Context, placeID, viewerID int64) (int, error) {
+	return s.submissionRepo.CountByPlace(ctx, placeID, viewerID)
+}
+
+// GetPage devuelve una pagina de comentarios + fotos ("que cuenta la gente").
+func (s *pgSubmissionService) GetPage(ctx context.Context, placeID, viewerID int64, page models.SubmissionPage) ([]models.SubmissionWithDetails, error) {
+	submissions, err := s.submissionRepo.FindByPlace(ctx, placeID, viewerID, page)
 	if err != nil {
 		return nil, err
 	}

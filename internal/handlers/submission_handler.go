@@ -25,10 +25,12 @@ func NewSubmissionHandler(service services.SubmissionService) *SubmissionHandler
 
 // GetByPlace godoc
 // @Summary      Comentarios y fotos de un lugar
-// @Description  "Que cuenta la gente": submissions (comentario + fotos).
+// @Description  "Que cuenta la gente": submissions (comentario + fotos), de la mas reciente a la mas antigua. Hay mas paginas mientras lleguen `limit` elementos.
 // @Tags         submissions
 // @Produce      json
-// @Param        id   path   int  true  "ID del lugar"
+// @Param        id         path   int  true   "ID del lugar"
+// @Param        limit      query  int  false  "Tamano de pagina (max. 50). Sin el, hasta 200 (apps antiguas)"
+// @Param        before_id  query  int  false  "Id de la ultima valoracion recibida, para pedir las siguientes"
 // @Success      200  {object}  map[string][]models.SubmissionWithDetails
 // @Router       /places/{id}/submissions [get]
 func (h *SubmissionHandler) GetByPlace(c *gin.Context) {
@@ -39,11 +41,28 @@ func (h *SubmissionHandler) GetByPlace(c *gin.Context) {
 		return
 	}
 	viewerID, _ := middleware.UserID(c)
-	submissions, err := h.service.GetByPlace(c.Request.Context(), placeID, viewerID)
+	page := models.SubmissionPage{Limit: limits.MaxSubmissionsLegacy}
+	if raw := c.Query("before_id"); raw != "" {
+		page.BeforeID, err = strconv.ParseInt(raw, 10, 64)
+		if err != nil || page.BeforeID <= 0 {
+			Respond(c, apperr.Validation("submissions.get", "before_id", "debe ser un id valido"))
+			return
+		}
+	}
+	if page.BeforeID > 0 || c.Query("limit") != "" {
+		page.Limit = parseSubmissionsLimit(c, "limit")
+	}
+	submissions, err := h.service.GetPage(c.Request.Context(), placeID, viewerID, page)
 	if Respond(c, err) {
 		return
 	}
 	response.OK(c, submissions)
+}
+
+// parseSubmissionsLimit lee el tamano de pagina de valoraciones de la query.
+func parseSubmissionsLimit(c *gin.Context, param string) int {
+	return limits.ClampInt(parseIntOrDefault(c.Query(param), limits.DefaultSubmissionsLimit),
+		limits.DefaultSubmissionsLimit, 1, limits.MaxSubmissionsLimit)
 }
 
 // Save godoc

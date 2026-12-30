@@ -56,7 +56,8 @@ type PlaceService interface {
 	GetAll(ctx context.Context, filters models.PlaceFilters) (*models.PlaceListResult, error)
 	GetByBounds(ctx context.Context, filters models.BoundsFilter) ([]models.PlaceMapItem, error)
 	GetNearby(ctx context.Context, filters models.NearbyFilter) ([]models.PlaceWithDistance, error)
-	GetByID(ctx context.Context, id, viewerID int64) (*models.PlaceDetail, error)
+	// GetByID incluye las submissionsLimit valoraciones mas recientes.
+	GetByID(ctx context.Context, id, viewerID int64, submissionsLimit int) (*models.PlaceDetail, error)
 	Create(ctx context.Context, req models.CreatePlaceRequest) (*models.Place, error)
 	Update(ctx context.Context, id, userID int64, req models.UpdatePlaceRequest) (*models.Place, error)
 	Delete(ctx context.Context, id, userID int64) error
@@ -250,7 +251,7 @@ func (s *pgPlaceService) GetNearby(ctx context.Context, filters models.NearbyFil
 
 // GetByID devuelve el detalle: place + desglose de accesibilidad + submissions.
 // viewerID es el usuario autenticado (0 si es anonimo).
-func (s *pgPlaceService) GetByID(ctx context.Context, id, viewerID int64) (*models.PlaceDetail, error) {
+func (s *pgPlaceService) GetByID(ctx context.Context, id, viewerID int64, submissionsLimit int) (*models.PlaceDetail, error) {
 	place, err := s.repo.FindByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -266,9 +267,15 @@ func (s *pgPlaceService) GetByID(ctx context.Context, id, viewerID int64) (*mode
 	if err != nil {
 		return nil, apperr.Wrap("places.detail", err)
 	}
-	submissions, err := s.submissionSvc.GetByPlace(ctx, id, viewerID)
+	submissions, err := s.submissionSvc.GetPage(ctx, id, viewerID, models.SubmissionPage{Limit: submissionsLimit})
 	if err != nil {
 		return nil, apperr.Wrap("places.detail", err)
+	}
+	total := len(submissions)
+	if total >= submissionsLimit {
+		if total, err = s.submissionSvc.CountByPlace(ctx, id, viewerID); err != nil {
+			return nil, apperr.Wrap("places.detail", err)
+		}
 	}
 	if submissions == nil {
 		submissions = []models.SubmissionWithDetails{}
@@ -287,6 +294,8 @@ func (s *pgPlaceService) GetByID(ctx context.Context, id, viewerID int64) (*mode
 		Place:         out,
 		Accessibility: accessibility,
 		Submissions:   submissions,
+
+		SubmissionsTotal: total,
 	}
 	// Valoracion propia: se identifica por user_id (nunca por username).
 	if viewerID > 0 {
