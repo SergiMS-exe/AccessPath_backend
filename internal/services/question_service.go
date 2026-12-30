@@ -168,6 +168,7 @@ func (s *pgQuestionService) Next(ctx context.Context, userID, placeID int64) (*m
 	if topK <= 0 || topK > len(candidates) {
 		topK = len(candidates)
 	}
+	//nolint:gosec // G404: solo elige que pregunta mostrar, no es un secreto
 	chosen := candidates[rand.Intn(topK)].criterion
 
 	return &models.NextQuestionResponse{

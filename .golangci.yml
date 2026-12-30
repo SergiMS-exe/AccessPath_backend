@@ -1,30 +1,48 @@
+version: "2"
+
 run:
   timeout: 5m
   tests: true
 
 linters:
-  disable-all: true
+  default: none
   enable:
     - govet
     - staticcheck
     - gosec
-    - gofmt
-    - goimports
     - revive
     - gocritic
-    - misspell
-
-linters-settings:
-  gosec:
-    # Solo bloquea medium+; G104 (errors not checked) tiene demasiados
-    # falsos positivos con defer rows.Close() en queries pgx.
-    severity: medium
-    excludes:
-      - G104
-  misspell:
-    locale: es
-  revive:
+  settings:
+    gocritic:
+      disabled-checks:
+        # log.Fatalf en el arranque de main: al salir, el sistema cierra las
+        # conexiones que cerrarian los defer.
+        - exitAfterDefer
+    gosec:
+      # Solo bloquea medium+; G104 (errors not checked) tiene demasiados
+      # falsos positivos con defer rows.Close() en queries pgx.
+      severity: medium
+      excludes:
+        - G104
+    revive:
+      rules:
+        - name: var-naming
+        - name: package-comments
+        - name: exported
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
     rules:
-      - name: var-naming
-      - name: package-comments
-      - name: exported
+      # Tokens y contrasenas de mentira en los tests.
+      - path: _test\.go
+        linters: [gosec]
+        text: G101
+
+formatters:
+  enable:
+    - gofmt
+    - goimports

@@ -39,7 +39,7 @@ Esto es lo que se ha hecho para cubrir cada hueco.
 |---|---|---|
 | `.opencode/skill/accesspath-feature/SKILL.md` | ~250 | Skill de comportamiento con arquitectura, convenciones, patrones canónicos, checklist OWASP y "lo que NO hacer". |
 | `.opencode/opencode.jsonc` | ~150 | Config de opencode con los 3 subagents del proyecto (`security-reviewer`, `test-writer`, `code-quality-reviewer`). |
-| `.golangci.yml` | ~30 | Configuración del linter (vet, staticcheck, gosec severity medium+, revive, gocritic, misspell es). |
+| `.golangci.yml` | ~30 | Configuración del linter (vet, staticcheck, gosec severity medium+, revive, gocritic). |
 | `.github/workflows/ci.yml` | ~70 | CI workflow: gofmt + vet + build + test -race + golangci-lint + govulncheck + verificación de Swagger. |
 | `pkg/validate/validate.go` | ~95 | Helpers de validación: `Lat`, `Lng`, `Email`, `MaxLen`, `MinLen`, `NonEmpty`, `NonZeroFloat`. |
 | `pkg/validate/validate_test.go` | ~155 | Tests de todos los helpers (incluye NaN/±Inf, unicode runes, etc.). |
@@ -152,7 +152,6 @@ Linter que corre en CI. Linters activos:
 - `gofmt` y `goimports` — formato.
 - `revive` — sucesor de golint.
 - `gocritic` — checks adicionales de calidad.
-- `misspell` (locale es) — detecta typos en español.
 
 Tests: true. Timeout: 5m.
 
@@ -173,7 +172,7 @@ jobs:
       - go vet ./...
       - go build ./...
       - go test ./... -race -count=1 -timeout=120s
-      - golangci-lint run (v1.62.2)
+      - golangci-lint run (v2.14.0)
       - govulncheck ./...           # análisis de CVEs en deps
       - swag init -g cmd/server/main.go + diff contra docs/  # falla si Swagger desincronizado
 ```

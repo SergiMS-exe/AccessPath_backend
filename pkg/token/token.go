@@ -82,8 +82,8 @@ func IssueToken(secret string, claims jwt.MapClaims) (string, error) {
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
 		return "", fmt.Errorf("token: nonce: %w", err)
 	}
-	sealed := gcm.Seal(nil, nonce, []byte(signed), nil)
-	payload := append(nonce, sealed...)
+	// El nonce va delante del texto cifrado.
+	payload := gcm.Seal(nonce, nonce, []byte(signed), nil)
 	return base64.RawURLEncoding.EncodeToString(payload), nil
 }
 
