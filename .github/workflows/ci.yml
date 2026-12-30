@@ -11,7 +11,8 @@ permissions:
 
 env:
   GO_VERSION: '1.26'
-  GOLANGCI_LINT_VERSION: 'v1.62.2'
+  # Debe estar compilado con un Go igual o mas nuevo que el de go.mod.
+  GOLANGCI_LINT_VERSION: 'v2.14.0'
 
 jobs:
   ci:
@@ -44,7 +45,7 @@ jobs:
         run: go test ./... -race -count=1 -timeout=120s
 
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v6
+        uses: golangci/golangci-lint-action@v9
         with:
           version: ${{ env.GOLANGCI_LINT_VERSION }}
 

@@ -197,7 +197,7 @@ func TestXService_Get_NotFound_Returns_ErrXNotFound(t *testing.T) {
 - [ ] `gofmt -l .` no reporta archivos.
 - [ ] `go vet ./...` limpio.
 - [ ] `go test ./... -race` pasa; cobertura nueva tiene ≥ 3 casos (feliz + error + límite).
-- [ ] `golangci-lint run` limpio (reglas activas: `gosec`, `staticcheck`, `gocritic`, `revive`, `misspell`).
+- [ ] `golangci-lint run` limpio (reglas activas: `gosec`, `staticcheck`, `gocritic`, `revive`).
 - [ ] `govulncheck ./...` sin hallazgos.
 - [ ] Si cambió API pública: `swag init -g cmd/server/main.go` regenerado y commiteado.
 - [ ] Si cambió schema: nueva migración en `db/migrations/NNNN_*.up.sql` + `.down.sql`.

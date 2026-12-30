@@ -51,8 +51,8 @@ func main() {
 	if cfg.Env == "production" {
 		secret := strings.TrimSpace(cfg.JWTSecret)
 		if len(secret) < 32 ||
-			secret == "cambia-esto-en-produccion" ||
-			secret == "cambia-esto-por-un-secreto-seguro" {
+			secret == "cambia-esto-en-produccion" || //nolint:gosec // G101: valor de ejemplo que se rechaza
+			secret == "cambia-esto-por-un-secreto-seguro" { //nolint:gosec // G101: valor de ejemplo que se rechaza
 			log.Fatalf("JWT_SECRET inseguro en produccion: usa un secreto aleatorio de al menos 32 caracteres")
 		}
 	}

@@ -62,8 +62,8 @@ help: ## Show this help
 	@printf "  $(GREEN)%-20s$(NC) %s\n" "build" "go build -> bin/server"
 	@printf "  $(GREEN)%-20s$(NC) %s\n" "run" "Compilar y ejecutar bin/server"
 	@printf "  $(GREEN)%-20s$(NC) %s\n" "test" "go test ./... -race -count=1"
-	@printf "  $(GREEN)%-20s$(NC) %s\n" "ci" "gofmt + vet + test + golangci-lint (v1)"
-	@printf "  $(GREEN)%-20s$(NC) %s\n" "lint" "golangci-lint v1.62.2"
+	@printf "  $(GREEN)%-20s$(NC) %s\n" "ci" "gofmt + vet + test + golangci-lint"
+	@printf "  $(GREEN)%-20s$(NC) %s\n" "lint" "golangci-lint v2.14.0"
 	@printf "  $(GREEN)%-20s$(NC) %s\n" "fmt" "gofmt -w"
 	@printf "  $(GREEN)%-20s$(NC) %s\n" "clean" "Borrar bin/ y tmp/"
 	@echo ""
@@ -114,9 +114,9 @@ test: ## go test con race detector
 	$(call nix_reexec)
 	@go test ./... -race -count=1
 
-lint: ## golangci-lint v1 (el .golangci.yml es formato v1)
+lint: ## golangci-lint (misma version que CI)
 	$(call nix_reexec)
-	@go run github.com/golangci/golangci-lint/cmd/golangci-lint@v1.62.2 run
+	@go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run
 
 fmt: ## gofmt -w
 	$(call nix_reexec)
