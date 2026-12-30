@@ -61,6 +61,7 @@ type SvcPlace struct {
 	GetByBoundsFn       func(ctx context.Context, filters models.BoundsFilter) ([]models.PlaceMapItem, error)
 	GetNearbyFn         func(ctx context.Context, filters models.NearbyFilter) ([]models.PlaceWithDistance, error)
 	GetByIDFn           func(ctx context.Context, id, viewerID int64) (*models.PlaceDetail, error)
+	SubmissionsLimit    int // ultimo valor recibido por GetByID
 	CreateFn            func(ctx context.Context, req models.CreatePlaceRequest) (*models.Place, error)
 	UpdateFn            func(ctx context.Context, id, userID int64, req models.UpdatePlaceRequest) (*models.Place, error)
 	DeleteFn            func(ctx context.Context, id, userID int64) error
@@ -92,8 +93,9 @@ func (f *SvcPlace) GetNearby(ctx context.Context, filters models.NearbyFilter) (
 	return nil, errors.New("SvcPlace.GetNearby not stubbed")
 }
 
-func (f *SvcPlace) GetByID(ctx context.Context, id, viewerID int64) (*models.PlaceDetail, error) {
+func (f *SvcPlace) GetByID(ctx context.Context, id, viewerID int64, submissionsLimit int) (*models.PlaceDetail, error) {
 	if f.GetByIDFn != nil {
+		f.SubmissionsLimit = submissionsLimit
 		return f.GetByIDFn(ctx, id, viewerID)
 	}
 	return nil, errors.New("SvcPlace.GetByID not stubbed")
@@ -159,6 +161,8 @@ func (f *SvcPlace) CreateCommunity(ctx context.Context, req models.CreateCommuni
 type SvcSubmission struct {
 	SaveFn       func(ctx context.Context, userID int64, req models.SubmissionRequest) (*models.MySubmission, error)
 	GetByPlaceFn func(ctx context.Context, placeID, viewerID int64) ([]models.SubmissionWithDetails, error)
+	Page         models.SubmissionPage // ultima pagina pedida a GetPage
+	Total        int
 	GetMineFn    func(ctx context.Context, userID, placeID int64) (*models.MySubmission, error)
 }
 
@@ -181,6 +185,16 @@ func (f *SvcSubmission) GetByPlace(ctx context.Context, placeID, viewerID int64)
 		return f.GetByPlaceFn(ctx, placeID, viewerID)
 	}
 	return nil, errors.New("SvcSubmission.GetByPlace not stubbed")
+}
+
+// GetPage reutiliza GetByPlaceFn y guarda la pagina pedida.
+func (f *SvcSubmission) GetPage(ctx context.Context, placeID, viewerID int64, page models.SubmissionPage) ([]models.SubmissionWithDetails, error) {
+	f.Page = page
+	return f.GetByPlace(ctx, placeID, viewerID)
+}
+
+func (f *SvcSubmission) CountByPlace(context.Context, int64, int64) (int, error) {
+	return f.Total, nil
 }
 
 // SvcProfile es un stub de services.ProfileService.

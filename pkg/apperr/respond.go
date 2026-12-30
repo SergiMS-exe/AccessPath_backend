@@ -84,6 +84,10 @@ func RespondInternal(c *gin.Context, ae *AppError) {
 	slog.LogAttrs(c.Request.Context(), LevelForStatus(ae.HTTPStatus), "app_error",
 		attrsToSlogAttrs(attrs)...)
 
+	if ae.HTTPStatus == http.StatusServiceUnavailable {
+		c.Header("Retry-After", "2")
+	}
+
 	userMsg := ae.UserMessage
 	if userMsg == "" {
 		userMsg = DefaultMessageForStatus(ae.HTTPStatus)

@@ -23,7 +23,8 @@ func NewSitemapHandler(repo repositories.SitemapRepository) *SitemapHandler {
 // @Tags         places
 // @Produce      json
 // @Param        limit   query  int  false  "Máximo (por defecto 1000, máx. 5000)"
-// @Param        offset  query  int  false  "Desplazamiento"
+// @Param        offset  query  int  false  "Desplazamiento (mejor after_id)"
+// @Param        after_id  query  int  false  "Id del ultimo lugar recibido"
 // @Success      200  {object}  map[string][]repositories.SitemapEntry
 // @Router       /places/sitemap [get]
 func (h *SitemapHandler) List(c *gin.Context) {
@@ -32,7 +33,8 @@ func (h *SitemapHandler) List(c *gin.Context) {
 	if offset < 0 {
 		offset = 0
 	}
-	out, err := h.repo.List(c.Request.Context(), limit, offset)
+	afterID := int64(max(parseIntOrDefault(c.Query("after_id"), 0), 0))
+	out, err := h.repo.List(c.Request.Context(), limit, offset, afterID)
 	if Respond(c, err) {
 		return
 	}

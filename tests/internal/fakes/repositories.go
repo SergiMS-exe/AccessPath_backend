@@ -242,7 +242,9 @@ func (f *RepoSubmission) SetCommentTx(ctx context.Context, tx pgx.Tx, submission
 	return errors.New("RepoSubmission.SetCommentTx not stubbed")
 }
 
-func (f *RepoSubmission) FindByPlace(ctx context.Context, placeID, viewerID int64) ([]models.SubmissionWithDetails, error) {
+func (f *RepoSubmission) CountByPlace(context.Context, int64, int64) (int, error) { return 0, nil }
+
+func (f *RepoSubmission) FindByPlace(ctx context.Context, placeID, viewerID int64, _ models.SubmissionPage) ([]models.SubmissionWithDetails, error) {
 	if f.FindByPlaceFn != nil {
 		return f.FindByPlaceFn(ctx, placeID, viewerID)
 	}

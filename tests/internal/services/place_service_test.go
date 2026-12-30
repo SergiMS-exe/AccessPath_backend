@@ -212,7 +212,7 @@ func TestPlaceService_GetByID_NotFoundReturns404AppError(t *testing.T) {
 	}
 	svc := newPlaceService(d, 0)
 
-	_, err := svc.GetByID(context.Background(), 99, 0)
+	_, err := svc.GetByID(context.Background(), 99, 0, 200)
 	require.Error(t, err)
 	var ae *apperr.AppError
 	require.True(t, errors.As(err, &ae))
@@ -226,7 +226,7 @@ func TestPlaceService_GetByID_RepoErrorWrapped(t *testing.T) {
 	}
 	svc := newPlaceService(d, 0)
 
-	_, err := svc.GetByID(context.Background(), 1, 0)
+	_, err := svc.GetByID(context.Background(), 1, 0, 200)
 	require.Error(t, err)
 	var ae *apperr.AppError
 	require.True(t, errors.As(err, &ae))
@@ -251,7 +251,7 @@ func TestPlaceService_GetByID_AssemblesPlaceAccessibilityAndSubmissions(t *testi
 	}
 	svc := newPlaceService(d, 0)
 
-	got, err := svc.GetByID(context.Background(), 1, 0)
+	got, err := svc.GetByID(context.Background(), 1, 0, 200)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), got.ID)
 	assert.NotEmpty(t, got.Accessibility.Dimensions)
@@ -273,7 +273,7 @@ func TestPlaceService_GetByID_NilSubmissionsReplacedByEmptySlice(t *testing.T) {
 	}
 	svc := newPlaceService(d, 0)
 
-	got, err := svc.GetByID(context.Background(), 1, 0)
+	got, err := svc.GetByID(context.Background(), 1, 0, 200)
 	require.NoError(t, err)
 	assert.NotNil(t, got.Submissions, "nil del servicio se traduce a [] vacio")
 	assert.Len(t, got.Submissions, 0)
@@ -382,12 +382,12 @@ func TestPlaceService_GetByID_PendingAndRejectedOnlyVisibleToAuthor(t *testing.T
 		svc := newPlaceService(d, 0)
 
 		for _, viewer := range []int64{0, 8} { // anonimo y otra persona
-			_, err := svc.GetByID(context.Background(), 1, viewer)
+			_, err := svc.GetByID(context.Background(), 1, viewer, 200)
 			var ae *apperr.AppError
 			require.True(t, errors.As(err, &ae), status)
 			assert.Equal(t, http.StatusNotFound, ae.HTTPStatus, "%s no debe verse (viewer %d)", status, viewer)
 		}
-		got, err := svc.GetByID(context.Background(), 1, 7)
+		got, err := svc.GetByID(context.Background(), 1, 7, 200)
 		require.NoError(t, err, "el autor si lo ve (%s)", status)
 		assert.Equal(t, int64(1), got.ID)
 	}
@@ -404,12 +404,12 @@ func TestPlaceService_GetByID_RedactsAuthorOnlyFieldsForOthers(t *testing.T) {
 	d.submissionSvc.GetByPlaceFn = func(_ context.Context, _, _ int64) ([]models.SubmissionWithDetails, error) { return nil, nil }
 	svc := newPlaceService(d, 0)
 
-	other, err := svc.GetByID(context.Background(), 1, 8)
+	other, err := svc.GetByID(context.Background(), 1, 8, 200)
 	require.NoError(t, err)
 	assert.Zero(t, other.CreatedBy, "created_by no se publica")
 	assert.Nil(t, other.SourceURL)
 
-	author, err := svc.GetByID(context.Background(), 1, 7)
+	author, err := svc.GetByID(context.Background(), 1, 7, 200)
 	require.NoError(t, err)
 	assert.Equal(t, int64(7), author.CreatedBy)
 	assert.NotNil(t, author.SourceURL)
@@ -589,17 +589,17 @@ func TestPlaceService_GetByID_IncludesMySubmissionOnlyForViewer(t *testing.T) {
 	}
 	svc := newPlaceService(d, 0)
 
-	got, err := svc.GetByID(context.Background(), 1, 9)
+	got, err := svc.GetByID(context.Background(), 1, 9, 200)
 	require.NoError(t, err)
 	assert.True(t, got.HasMySubmission)
 	require.NotNil(t, got.MySubmission)
 
-	got, err = svc.GetByID(context.Background(), 1, 0)
+	got, err = svc.GetByID(context.Background(), 1, 0, 200)
 	require.NoError(t, err)
 	assert.False(t, got.HasMySubmission)
 	assert.Nil(t, got.MySubmission)
 
-	got, err = svc.GetByID(context.Background(), 1, 10) // otra persona
+	got, err = svc.GetByID(context.Background(), 1, 10, 200) // otra persona
 	require.NoError(t, err)
 	assert.Nil(t, got.MySubmission)
 }
@@ -705,7 +705,7 @@ func TestPlaceService_GetByID_PicksMostVotedAnswer(t *testing.T) {
 			}
 			svc := newPlaceService(d, 0)
 
-			got, err := svc.GetByID(context.Background(), 1, 0)
+			got, err := svc.GetByID(context.Background(), 1, 0, 200)
 			require.NoError(t, err)
 			require.Len(t, got.Accessibility.Dimensions, 1)
 			require.Len(t, got.Accessibility.Dimensions[0].Criteria, 1)

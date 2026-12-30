@@ -25,6 +25,13 @@ type SubmissionWithDetails struct {
 	Photos []Photo `db:"-" json:"photos"`
 }
 
+// SubmissionPage pide una pagina de valoraciones, de la mas reciente a la mas
+// antigua. BeforeID es el id de la ultima recibida (0 = primera pagina).
+type SubmissionPage struct {
+	Limit    int
+	BeforeID int64
+}
+
 // SubmissionRequest es el body de PUT /submissions. user_id sale del token.
 // Publica en UNA operacion respuestas, comentario y fotos:
 //   - comment ausente (null) = no cambia; "" (vacio o solo espacios) = se borra.

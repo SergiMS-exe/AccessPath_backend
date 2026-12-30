@@ -60,6 +60,8 @@ type PlaceDetail struct {
 	Place
 	Accessibility PlaceAccessibility      `json:"accessibility"`
 	Submissions   []SubmissionWithDetails `json:"submissions"`
+	// SubmissionsTotal cuenta todas las valoraciones, no solo las incluidas.
+	SubmissionsTotal int `json:"submissions_total"`
 	// HasMySubmission y MySubmission solo se rellenan con sesion; la respuesta
 	// personalizada nunca entra en cachés compartidas.
 	HasMySubmission bool          `json:"has_my_submission"`

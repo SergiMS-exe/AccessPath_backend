@@ -19,6 +19,9 @@ import (
 // las contribuciones y no queremos servir estados antiguos mucho tiempo.
 const defaultCacheTTL = 30 * time.Second
 
+// searchCacheTTL es mayor: el catalogo solo cambia con cada importacion.
+const searchCacheTTL = time.Minute
+
 // cachedResponse es lo que se guarda en Redis: status + cuerpo JSON crudo.
 type cachedResponse struct {
 	Status int    `json:"status"`
@@ -29,13 +32,28 @@ type cachedResponse struct {
 // La key incluye el prefijo y la URL completa con query string. Solo se cachea
 // cuando el handler responde 200 con Content-Type JSON y un envelope valido.
 func Cache(client *redis.Client, prefix string) gin.HandlerFunc {
+	return cacheWith(client, prefix, defaultCacheTTL, CanonicalRequestURI)
+}
+
+// CacheSearch cachea el buscador. La respuesta no depende de quien pregunta,
+// asi que la clave ignora `session` y las diferencias de mayusculas y espacios.
+func CacheSearch(client *redis.Client) gin.HandlerFunc {
+	return cacheWith(client, "search", searchCacheTTL, func(u *url.URL) string {
+		q := u.Query()
+		q.Del("session")
+		q.Set("q", strings.ToLower(strings.Join(strings.Fields(q.Get("q")), " ")))
+		return CanonicalRequestURI(&url.URL{Path: u.Path, RawQuery: q.Encode()})
+	})
+}
+
+func cacheWith(client *redis.Client, prefix string, ttl time.Duration, uri func(*url.URL) string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if client == nil || c.Request.Method != "GET" {
 			c.Next()
 			return
 		}
 
-		key := prefix + ":" + hashKey(CanonicalRequestURI(c.Request.URL))
+		key := prefix + ":" + hashKey(uri(c.Request.URL))
 
 		if raw, err := client.Get(c.Request.Context(), key).Result(); err == nil {
 			var cached cachedResponse
@@ -65,7 +83,7 @@ func Cache(client *redis.Client, prefix string) gin.HandlerFunc {
 		}
 		ctx, cancel := context.WithTimeout(c.Request.Context(), time.Second)
 		defer cancel()
-		_ = client.Set(ctx, key, payload, defaultCacheTTL).Err()
+		_ = client.Set(ctx, key, payload, ttl).Err()
 	}
 }
 

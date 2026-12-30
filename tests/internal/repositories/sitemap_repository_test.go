@@ -35,7 +35,7 @@ func TestSitemap_OnlyVerifiedPlacesWithRealData(t *testing.T) {
 	nodata := mk("nodata", "verified", true, false)
 	unpub := mk("unpub", "verified", false, true)
 
-	list, err := repositories.NewSitemapRepository(pool).List(ctx, 5000, 0)
+	list, err := repositories.NewSitemapRepository(pool).List(ctx, 5000, 0, 0)
 	require.NoError(t, err)
 	ids := map[int64]bool{}
 	for _, e := range list {
